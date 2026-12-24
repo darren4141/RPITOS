@@ -2,6 +2,7 @@
 
 #include <stddef.h>
 
+#include "arch.h"
 #include "gic.h"
 #include "memory_map.h"
 #include "telemetry.h"
@@ -23,9 +24,7 @@ __attribute__((aligned(8)));
 
 uint32_t companion_core_id(void)
 {
-  uint32_t mpidr;
-  __asm__ volatile ("mrc p15, 0, %0, c0, c0, 5" : "=r" (mpidr));
-  return mpidr & 0x3U;
+  return arch_core_id();
 }
 
 StatusCode companion_core_start(uint32_t core_id, void (*entry)(void))
@@ -37,8 +36,8 @@ StatusCode companion_core_start(uint32_t core_id, void (*entry)(void))
   // Publish the entry, then wake the parked core. D-cache is off on every core,
   // so the store reaches RAM directly; dsb orders it before the sev wakeup.
   g_core_mailbox[core_id] = (uintptr_t)entry;
-  __asm__ volatile ("dsb sy" ::: "memory");
-  __asm__ volatile ("sev");
+  arch_dsb();
+  arch_sev();
   g_core_alive_mask |= (1U << core_id);
   if (s_context != NULL) {
     s_context->expected_mask |= (1U << core_id);

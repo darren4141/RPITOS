@@ -82,8 +82,9 @@ task_create(my_task, 512, TASK_PRIORITY_3, NULL, &tcb);
 ## Project Structure
 
 ```
-startup/            shared vector table + reset/IRQ handler, .include'd by every image
 source/
+├── arch/arm32/      all assembly: startup code, vector table, arch.h CPU functions,
+│                     toolchain flags
 ├── kernel/          scheduler, task, mutex, semaphore, queue, software_timer,
 │                     heap, spinlock, companion_core, task_types
 ├── drivers/          gpio, gic, gentimer, uart, dma, emmc, crc, watchdog, reset,

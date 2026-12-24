@@ -2,6 +2,7 @@
 
 #include <stdint.h>
 
+#include "arch.h"
 #include "uart.h"
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -16,7 +17,7 @@ void dma_channel_init(uint8_t channel)
   // Power the channel on in the global ENABLE register (read-modify-write so we
   // don't disturb channels owned by other drivers / firmware).
   DMA_ENABLE |= (1U << channel);
-  __asm__ volatile ("dsb sy" ::: "memory");
+  arch_dsb();
 
   volatile DmaChannelRegs *ch = DMA_CHANNEL(channel);
 
@@ -29,7 +30,7 @@ void dma_channel_init(uint8_t channel)
 
   // Clear any latched status so the first real transfer starts clean.
   ch->CS = DMA_CS_END | DMA_CS_INT;
-  __asm__ volatile ("dsb sy" ::: "memory");
+  arch_dsb();
 }
 
 void dma_start(uint8_t channel, const DmaControlBlock *cb)
@@ -41,10 +42,10 @@ void dma_start(uint8_t channel, const DmaControlBlock *cb)
 
   // Ensure the control block and its source buffer are in RAM before the engine
   // reads them (caches are off, but this orders the writes ahead of the MMIO kick).
-  __asm__ volatile ("dsb sy" ::: "memory");
+  arch_dsb();
 
   ch->CONBLK_AD = BUS_ADDRESS(cb);
-  __asm__ volatile ("dsb sy" ::: "memory");
+  arch_dsb();
 
   ch->CS = DMA_CS_ACTIVE;
 }
@@ -101,7 +102,7 @@ StatusCode dma_selftest(uint8_t channel)
   }
 
   // Ordering: make sure we read the DMA-written destination, not a prior value.
-  __asm__ volatile ("dsb sy" ::: "memory");
+  arch_dsb();
   for (uint32_t i = 0; i < DMA_SELFTEST_LEN; i++) {
     if (s_dma_dst[i] != s_dma_src[i]) {
       uart_printf("dma: selftest MISMATCH at %u (got 0x%02X want 0x%02X)\r\n",

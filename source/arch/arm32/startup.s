@@ -1,5 +1,5 @@
 @ Vector table (_start + 8 branches, 0x00-0x1F) is shared across all images.
-.include "startup/vectors.s"
+.include "vectors.s"
 
     @ DFU-support marker, reached only as data (see docs.md).
     @ KEEP IN SYNC with DFU_APP_MAGIC in source/boot/dfu_receive/dfu_receive.h.
@@ -200,7 +200,7 @@ irq_done$:
     rfeia sp!
 
 mailbox_park_request$:
-    @ DEBUG: raw marker "[M<core>]", see startup/docs.md
+    @ DEBUG: raw marker "[M<core>]", see source/arch/arm32/docs.md
     ldr  r0, =0xFE201000          @ UART0 base
 _dbg_mbox_wait1$:
     ldr  r1, [r0, #0x18]
@@ -265,7 +265,7 @@ _companion_core_park_wait$:
     cmp  r2, #0
     beq  _companion_core_park_wait$
 
-    @ DEBUG: raw marker "[W<core>]", see startup/docs.md. r0/r1/r2 must
+    @ DEBUG: raw marker "[W<core>]", see source/arch/arm32/docs.md. r0/r1/r2 must
     @ survive; uses r6-r7 as scratch.
     ldr  r6, =0xFE201000
 _dbg_wpark_wait1$:

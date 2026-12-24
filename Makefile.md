@@ -53,3 +53,13 @@ SAMPLE_EXTRA_CFLAGS += -DMAX_NUM_TASKS=32 -DUART_BUFFER_SIZE=1024
 | `MAX_NUM_TASKS` | 16 | per core |
 | `UART_BUFFER_SIZE` | 2056 | entries, 4 bytes each; indices are `uint16_t` |
 | `TELEMETRY_TICK_RING_DEPTH` | 8 | per core; indices are `uint8_t` |
+
+## Architecture (`ARCH`)
+
+`ARCH` selects a folder under `source/arch/` (default and only one so far:
+`arm32`). Its `arch.mk` sets the toolchain and CPU flags, and its `arch.h` is on
+the include path for all C code.
+
+Startup code comes from the same folder: `<sample>_startup.s` if it exists,
+otherwise `startup.s`. A sample can name another file from that folder with
+`SAMPLE_STARTUP` in its `config.mk`, as `boot/wiper` does.

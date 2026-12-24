@@ -1,6 +1,7 @@
 #include "stdint.h"
 #include <stdbool.h>
 
+#include "arch.h"
 #include "boot.h"
 #include "boot_flags.h"
 #include "dfu_receive.h"
@@ -49,17 +50,14 @@ static void bootloader_recovery_window()
 
   uart_print("boot: recovery window open (100ms) - send DFU trigger to override\r\n");
 
-  uint32_t frq, lo, hi;
-  asm volatile ("mrc  p15, 0, %0, c14, c0, 0" : "=r" (frq));
-  asm volatile ("mrrc p15, 0, %0, %1,  c14"   : "=r" (lo), "=r" (hi));
-  uint64_t start = ((uint64_t)hi << 32) | lo;
+  uint32_t frq = arch_counter_freq();
+  uint64_t start = arch_counter_read();
   uint64_t ticks = (uint64_t)frq * 1000 / 1000;
 
   dfu_trigger_reset();
 
   while (1) {
-    asm volatile ("mrrc p15, 0, %0, %1, c14" : "=r" (lo), "=r" (hi));
-    if ((((uint64_t)hi << 32) | lo) - start >= ticks) {
+    if (arch_counter_read() - start >= ticks) {
       boot_flags.dfu_requested = DFU_REQUEST;
       uart_print("boot: recovery window closed\r\n");
       break;

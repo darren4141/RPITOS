@@ -1,7 +1,23 @@
-# startup
+# arch/arm32
 
-Covers `vectors.s` (shared exception vector table) and `startup.s` (reset
-handler, mode/stack setup, IRQ handler, companion-core park protocol).
+All 32-bit ARM code lives here; C elsewhere in `source/` contains no assembly.
+
+| File | Purpose |
+|---|---|
+| `arch.h` | Inline functions for interrupt masking, barriers, core ID, timer, CRC32, and a new task's first stack frame |
+| `arch.mk` | Toolchain prefix and CPU flags |
+| `vectors.s` | Exception vector table, included by every startup file |
+| `startup.s` | Startup for RTOS apps: reset, stacks, IRQ handler, companion-core park protocol |
+| `bootstrap_startup.s`, `bootloader_startup.s` | Startup for the boot images (`wiper` reuses the bootloader's) |
+
+The build picks the folder with `ARCH` (default `arm32`). Another architecture
+needs its own folder providing the same `arch.h` functions, an `arch.mk`, and
+startup files with the same names.
+
+`arch_task_stack_init()` and `startup.s`'s `_irq_handler` must agree on the
+task frame layout, so change them together.
+
+The rest of this file covers `vectors.s` and `startup.s`.
 
 ## Vector table: shared header, `b` not `ldr pc, =`
 

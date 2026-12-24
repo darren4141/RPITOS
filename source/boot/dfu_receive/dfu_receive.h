@@ -59,10 +59,10 @@ typedef struct StartPacket {
 
 // Fixed-offset marker proving an app image was built with the standard rpitos
 // startup — and therefore links the DFU-trigger support that lets the running
-// app be recovered into DFU. Emitted by startup/startup.s as a `.word` right
+// app be recovered into DFU. Emitted by source/arch/arm32/startup.s as a `.word` right
 // after the 8-entry vector table; dfu_receive refuses to commit an app slot
 // whose first firmware sector doesn't carry it.
-// KEEP THE VALUE AND OFFSET IN SYNC with the `.word` in startup/startup.s.
+// KEEP THE VALUE AND OFFSET IN SYNC with the `.word` in source/arch/arm32/startup.s.
 #define DFU_APP_MAGIC         0x44465521U    // 'D' 'F' 'U' '!'
 #define DFU_APP_MARKER_OFFSET 0x20U          // 8 vector entries * 4 bytes
 

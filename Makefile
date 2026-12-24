@@ -10,9 +10,14 @@
 #   make SAMPLE=rtos/full_demo qemu — run a sample in QEMU
 ###############################################################################
 
-ARMGNU ?= arm-none-eabi
+# CPU architecture: a folder under source/arch/ holding its startup code,
+# arch.h, and arch.mk (toolchain and flags).
+ARCH     ?= arm32
+ARCH_DIR := source/arch/$(ARCH)
+$(if $(wildcard $(ARCH_DIR)/arch.mk),,$(error Unknown ARCH '$(ARCH)'))
+include $(ARCH_DIR)/arch.mk
 
-CFLAGS_BASE := -mcpu=cortex-a72 -marm -ffreestanding -nostdlib -O2 -Wall -g -pipe -mno-unaligned-access \
+CFLAGS_BASE := $(ARCH_CFLAGS) -ffreestanding -nostdlib -O2 -Wall -g -pipe -I$(ARCH_DIR) \
                $(patsubst %,-I%,$(wildcard source/drivers/*)) \
                $(patsubst %,-I%,$(wildcard source/kernel/*)) \
                $(patsubst %,-I%,$(wildcard source/boot/*)) \
@@ -35,7 +40,9 @@ SAMPLE_OBJ      := build/$(SAMPLE)/o
 #   SAMPLE_TELEMETRY       — set to 1 to link source/telemetry/telemetry_frame.c + telemetry.c (RTOS app builds; gate the code itself with -DRTOS_TELEMETRY in SAMPLE_EXTRA_CFLAGS)
 #   SAMPLE_TELEMETRY_BOOT  — set to 1 to link source/telemetry/telemetry_frame.c + telemetry_boot.c instead (bootstrap/bootloader — no RTOS, unlocked senders; mutually exclusive with SAMPLE_TELEMETRY)
 #   SAMPLE_EXTRA_CFLAGS    — additional flags (optional, defaults to empty)
+#   SAMPLE_STARTUP         — startup file to use from the arch folder (optional, see STARTUP_SRC below)
 SAMPLE_EXTRA_CFLAGS :=
+SAMPLE_STARTUP      :=
 SAMPLE_TELEMETRY    :=
 SAMPLE_TELEMETRY_BOOT :=
 include $(SAMPLE_DIR)/config.mk
@@ -62,8 +69,9 @@ CFLAGS  := $(CFLAGS_BASE) $(SAMPLE_EXTRA_CFLAGS) -I$(SAMPLE_DIR) -MMD -MP
 LIBGCC  := $(shell $(ARMGNU)-gcc $(CFLAGS_BASE) -print-libgcc-file-name)
 LINKER  := $(SAMPLE_DIR)/$(SAMPLE_NAME).ld
 
-# startup.s priority: config.mk SAMPLE_STARTUP_OVERRIDE → per-sample startup.s → shared startup/startup.s
-SAMPLE_STARTUP := $(or $(SAMPLE_STARTUP_OVERRIDE),$(wildcard $(SAMPLE_DIR)/startup.s),startup/startup.s)
+# <sample>_startup.s if the arch folder has one, else its shared startup.s.
+# SAMPLE_STARTUP in config.mk names another file from that folder.
+STARTUP_SRC := $(or $(addprefix $(ARCH_DIR)/,$(SAMPLE_STARTUP)),$(wildcard $(ARCH_DIR)/$(SAMPLE_NAME)_startup.s),$(ARCH_DIR)/startup.s)
 
 SAMPLE_OBJECTS := \
   $(SAMPLE_OBJ)/startup.o \
@@ -101,11 +109,11 @@ $(SAMPLE_OUT)/$(SAMPLE_NAME).list: $(SAMPLE_OUT)/$(SAMPLE_NAME).elf
 
 # Rebuild when the configuration changes: flags and the component list come from
 # these files, and make does not track either by itself.
-$(SAMPLE_OBJECTS): Makefile deps.mk $(SAMPLE_DIR)/config.mk
+$(SAMPLE_OBJECTS): Makefile deps.mk $(ARCH_DIR)/arch.mk $(SAMPLE_DIR)/config.mk
 
 # ── Compile rules ─────────────────────────────────────────────────────────────
-$(SAMPLE_OBJ)/startup.o: $(SAMPLE_STARTUP) | $(SAMPLE_OBJ)
-	$(ARMGNU)-as $< -o $@
+$(SAMPLE_OBJ)/startup.o: $(STARTUP_SRC) | $(SAMPLE_OBJ)
+	$(ARMGNU)-as -I$(ARCH_DIR) $< -o $@
 
 $(SAMPLE_OBJ)/%.o: $(SAMPLE_DIR)/%.c | $(SAMPLE_OBJ)
 	$(ARMGNU)-gcc $(CFLAGS) -c $< -o $@

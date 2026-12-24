@@ -2,6 +2,8 @@
 
 #include <stddef.h>
 
+#include "arch.h"
+
 static volatile uint64_t *s_tick_count;
 
 StatusCode delay_init(volatile uint64_t *p_tick_count)
@@ -17,7 +19,7 @@ StatusCode delay_init(volatile uint64_t *p_tick_count)
 void delay_cycles(uint64_t cycles)
 {
   for (volatile uint64_t i = 0; i < cycles; i++) {
-    __asm__ volatile ("nop");
+    arch_nop();
   }
 }
 

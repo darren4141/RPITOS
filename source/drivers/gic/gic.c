@@ -1,5 +1,6 @@
 #include "gic.h"
 
+#include "arch.h"
 #include "companion_core.h"
 
 #define GICD_BASE      0xFF841000
@@ -29,9 +30,9 @@ void gic_distributor_init(void)
   // this driver touches. Everything PPI/CPU-interface/timer-routing related
   // is per-core and lives in gic_percore_init() instead.
   gicd[GICD_CTLR] = 0;
-  __asm__ volatile ("dsb sy" ::: "memory");
+  arch_dsb();
   gicd[GICD_CTLR] = 1;
-  __asm__ volatile ("dsb sy" ::: "memory");
+  arch_dsb();
 }
 
 void gic_percore_init(void)
@@ -63,7 +64,7 @@ void gic_percore_init(void)
   // 6. Enable this core's ARM Local mailbox 0 IRQ — the companion-core IPI signal (see docs.md)
   CORE_MBOX_IRQCNTL(companion_core_id()) |= (1U << 0);
 
-  __asm__ volatile ("dsb sy" ::: "memory");
+  arch_dsb();
 }
 
 void gic_enable_spi(uint32_t intid, uint8_t priority)
@@ -90,7 +91,7 @@ void gic_enable_spi(uint32_t intid, uint8_t priority)
   // Enable — one bit per INTID.
   gicd[GICD_ISENABLER(intid / 32)] = (1U << (intid % 32));
 
-  __asm__ volatile ("dsb sy" ::: "memory");
+  arch_dsb();
 }
 
 void gic_send_mailbox_ipi(uint32_t target_core)
@@ -98,7 +99,7 @@ void gic_send_mailbox_ipi(uint32_t target_core)
   // Any nonzero value triggers the target core's mailbox 0 IRQ; value carries no meaning (see docs.md)
   CORE_MBOX0_SET(target_core) = 1U;
 
-  __asm__ volatile ("dsb sy" ::: "memory");
+  arch_dsb();
 }
 
 void gic_disable(void)
@@ -110,5 +111,5 @@ void gic_disable(void)
   CORE_TIMER_IRQCNTL(companion_core_id()) &= ~(1U << 1); // undo nCNTPNSIRQ → this core's IRQ routing
   CORE_MBOX_IRQCNTL(companion_core_id()) &= ~(1U << 0);  // undo mailbox 0 IRQ routing
 
-  __asm__ volatile ("dsb sy" ::: "memory");
+  arch_dsb();
 }

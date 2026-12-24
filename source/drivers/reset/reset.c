@@ -2,6 +2,7 @@
 
 #include <stdint.h>
 
+#include "arch.h"
 #include "companion_core.h"
 #include "gentimer.h"
 #include "gic.h"
@@ -23,7 +24,7 @@ void system_hard_reset(void)
 void enter_bootloader(void)
 {
   // Mask interrupts before tearing down the very peripherals that raise them.
-  __asm__ volatile ("cpsid if" ::: "memory");
+  arch_irq_fiq_disable();
 
   // Re-park any companion cores released via companion_core_start() — a DFU
   // soft reset is core-0-scoped, so without this a core still running its
@@ -45,8 +46,8 @@ void enter_bootloader(void)
 
   uart_deinit();
 
-  __asm__ volatile ("dsb sy" ::: "memory");
-  __asm__ volatile ("isb" ::: "memory");
+  arch_dsb();
+  arch_isb();
 
   void (*boot_entry)(void) = (void (*)(void)) BOOTLOADER_START_ADDR;
   boot_entry();

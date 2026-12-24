@@ -59,7 +59,7 @@ state.
 
 Don't `cpsie i` between task creation and `scheduler_start()`.
 `p_task_control_block[core_id]` (read unconditionally by `cntx_switch$` in
-`startup/startup.s` on every IRQ) is only ever set inside
+`source/arch/arm32/startup.s` on every IRQ) is only ever set inside
 `scheduler_switch_context()`, itself only reachable via `scheduler_start()`.
 An IRQ landing before that dereferences NULL and data-aborts. No explicit
 enable is needed: `task_init_stack()` sets IRQs enabled in every task's saved

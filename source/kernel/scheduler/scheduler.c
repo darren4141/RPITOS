@@ -2,6 +2,7 @@
 
 #include <stddef.h>
 
+#include "arch.h"
 #include "companion_core.h"
 #include "dfu_trigger.h"
 #include "interrupts.h"
@@ -90,15 +91,9 @@ StatusCode scheduler_init(uint32_t core_id, volatile uint32_t *p_clk_freq, uint3
     core->idle_stack[i] = TASK_WATERMARK;
   }
 
-  // Initialize idle task stack — mirrors task_init_stack() in task.c
-  StackType_t *top = &core->idle_stack[IDLE_STACK_DEPTH - 1];
-  *top-- = 0x00000013U;                     // SPSR: SVC mode, IRQs enabled
-  *top-- = (StackType_t)idle_task_func;     // PC
-  *top-- = 0U;                              // LR — frame is [r0-r12][lr][pc][spsr]; idle never returns
-  for (int i = 12; i >= 1; i--) {
-    *top-- = 0U;                            // R12–R1
-  }
-  *top = 0U;                                // R0 (params)
+  // No return address: the idle function never returns.
+  StackType_t *top = arch_task_stack_init(&core->idle_stack[IDLE_STACK_DEPTH - 1],
+                                          (uintptr_t)idle_task_func, 0U, NULL);
 
   core->idle_tcb.stack_base = core->idle_stack;
   core->idle_tcb.stack_high = &core->idle_stack[IDLE_STACK_DEPTH - 1];
@@ -468,15 +463,8 @@ void __attribute__((noinline)) timer_tick_handler(void)
   SchedulerCore *core = &g_cores[core_id];
 
   // Rearm relative to the current physical counter (CNTPCT) in case any systicks got skipped
-  uint32_t lo, hi;
-  __asm__ volatile ("mrrc p15, 0, %0, %1, c14" : "=r" (lo), "=r" (hi));         // CNTPCT read
-
-  uint64_t cntpct = ((uint64_t)hi << 32) | lo;
-  uint64_t cval = cntpct + (*core->s_clk_freq / core->hz);
-
-  uint32_t new_lo = (uint32_t)(cval & 0xFFFFFFFF);
-  uint32_t new_hi = (uint32_t)(cval >> 32);
-  __asm__ volatile ("mcrr p15, 2, %0, %1, c14" : : "r" (new_lo), "r" (new_hi));   // CNTP_CVAL write
+  uint64_t cntpct = arch_counter_read();
+  arch_timer_set_compare(cntpct + (*core->s_clk_freq / core->hz));
 
   (*core->s_tick_count)++;
 

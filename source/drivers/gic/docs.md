@@ -47,7 +47,7 @@ investigation.
 
 Mailbox **0** specifically is used — matches Linux's own convention for
 IPIs. Mailbox 3 is reserved for the boot ROM/bootstrap's one-time
-secondary-core release kick (see `startup/docs.md`); mailboxes 1 and 2 are
+secondary-core release kick (see `source/arch/arm32/docs.md`); mailboxes 1 and 2 are
 unused by anything in this codebase. Bits `[3:0]` of `CORE_MBOX_IRQCNTL`
 are the IRQ enables for mailboxes 0-3 respectively, mirroring
 `CORE_TIMER_IRQCNTL`'s IRQ/FIQ split. Mailbox 0's RDCLR register is

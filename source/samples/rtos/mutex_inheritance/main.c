@@ -1,6 +1,7 @@
 // See README.md for the scenario, expected output, and why LOW busy-spins
 // instead of using task_delay_ms while holding the mutex.
 
+#include "arch.h"
 #include "boot_flags.h"
 #include "dfu_trigger.h"
 #include "gentimer.h"
@@ -175,7 +176,7 @@ void kmain(void)
   // A/B trial boot: confirm this app slot now that init succeeded.
   wdt_meta_confirm_slot();
 
-  __asm__ volatile ("cpsie i" ::: "memory");
+  arch_irq_enable();
 
   scheduler_start();
 }

@@ -1,3 +1,4 @@
+#include "arch.h"
 #include "delay.h"
 #include "emmc.h"
 #include "uart.h"
@@ -476,7 +477,7 @@ static StatusCode emmc_xfer_adma2(uint32_t cmd, uint32_t sector,
   }
 
   // Publish the descriptor table before the controller walks it.
-  __asm__ volatile ("dsb sy" ::: "memory");
+  arch_dsb();
 
   emmc_regs->CONTROL0 = (emmc_regs->CONTROL0 & ~CTRL0_DMA_SELECT_MASK) | CTRL0_DMA_SELECT_ADMA2;
   emmc_regs->ADMA_ADDRESS = (uint32_t)(uintptr_t)s_adma2_table;
@@ -504,7 +505,7 @@ static StatusCode emmc_xfer_adma2(uint32_t cmd, uint32_t sector,
     }
   }
 
-  __asm__ volatile ("dsb sy" ::: "memory");
+  arch_dsb();
   return E_OK;
 }
 

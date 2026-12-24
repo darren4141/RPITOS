@@ -1,5 +1,6 @@
 #include "boot.h"
 
+#include "arch.h"
 #include "boot_flags.h"
 #include "crc.h"
 #include "dfu_receive.h"
@@ -77,15 +78,12 @@ StatusCode boot_load_app(uint32_t app_sector)
   uint32_t sectors = BYTES_TO_SECTORS(start_pkt->fw_length);
 
   // Time the bulk read to see how much time ADMA2 saves
-  uint32_t frq, lo, hi;
-  asm volatile ("mrc  p15, 0, %0, c14, c0, 0" : "=r" (frq));
-  asm volatile ("mrrc p15, 0, %0, %1, c14"   : "=r" (lo), "=r" (hi));
-  uint64_t t_start = ((uint64_t)hi << 32) | lo;
+  uint32_t frq = arch_counter_freq();
+  uint64_t t_start = arch_counter_read();
 
   emmc_read_blocks(app_sector + 1, (void *)APP_START_ADDR, sectors);
 
-  asm volatile ("mrrc p15, 0, %0, %1, c14" : "=r" (lo), "=r" (hi));
-  uint64_t t_end = ((uint64_t)hi << 32) | lo;
+  uint64_t t_end = arch_counter_read();
 
   uint64_t bytes = (uint64_t)sectors * SECTOR_SIZE;
   uint32_t us = (frq != 0) ? (uint32_t)((t_end - t_start) * 1000000ULL / frq) : 0;
@@ -111,11 +109,11 @@ void boot_jump_to_app()
   uart_drain();
 
   // disable interrupts so bootloader IRQs do not fire in the app
-  asm volatile ("cpsid if" ::: "memory");
+  arch_irq_fiq_disable();
 
   // memory barrier - ensure all memory writes are visible
-  asm volatile ("dsb sy" ::: "memory");
-  asm volatile ("isb"    ::: "memory");
+  arch_dsb();
+  arch_isb();
 
   // jump
   void (*app_entry)(void) = (void (*)(void)) APP_START_ADDR;

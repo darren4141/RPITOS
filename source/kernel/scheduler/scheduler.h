@@ -6,7 +6,7 @@
 #include "task_types.h"
 
 // One slot per core, indexed by TaskControlBlock.core_id (see scheduler/docs.md
-// "Locking model"). Referenced by symbol name from startup/startup.s's
+// "Locking model"). Referenced by symbol name from source/arch/arm32/startup.s's
 // _irq_handler/start_first_task — keep this declaration in sync with those.
 extern TaskControlBlock *p_task_control_block[COMPANION_CORE_MAX_CORES];
 
@@ -92,7 +92,7 @@ StatusCode scheduler_remove_from_blocked_list(TaskControlBlock *tcb);
 
 /**
  * @brief Load the first ready task's saved context and branch to it. Never returns.
- * @note Defined in startup/startup.s, not scheduler.c.
+ * @note Defined in source/arch/arm32/startup.s, not scheduler.c.
  */
 void start_first_task(void);
 
