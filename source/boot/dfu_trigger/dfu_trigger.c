@@ -23,6 +23,7 @@ int dfu_trigger_feed(uint8_t byte)
 
 #include <stddef.h>
 
+#include "arch.h"
 #include "boot_flags.h"
 #include "reset.h"
 #include "semaphore.h"
@@ -50,7 +51,7 @@ static void dfu_reboot_task(void *params)
   semaphore_take(&dfu_semaphore, SEMAPHORE_TAKE_BLOCKING);
 
   uart_print("DFU trigger received, rebooting to bootloader\r\n");
-  __asm__ volatile ("cpsid i" ::: "memory");
+  arch_irq_disable();
   boot_flags.dfu_requested = DFU_REQUEST;
   boot_flags.reset_reason = RESET_REASON_SOFTWARE;
   boot_flags.magic = BOOT_FLAGS_MAGIC;

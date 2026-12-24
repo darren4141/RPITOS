@@ -5,6 +5,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "arch.h"
+
 #ifndef UART_MINIMAL
 #include "dma.h"
 #include "gic.h"
@@ -183,14 +185,11 @@ StatusCode uart_channel_rx_timed(uint8_t channel, uint8_t *out, uint32_t timeout
   if (regs == NULL) {
     return E_NOTSUPP;
   }
-  uint32_t frq, lo, hi;
-  asm volatile ("mrc  p15, 0, %0, c14, c0, 0" : "=r" (frq));
-  asm volatile ("mrrc p15, 0, %0, %1,  c14"   : "=r" (lo), "=r" (hi));
-  uint64_t start = ((uint64_t)hi << 32) | lo;
+  uint32_t frq = arch_counter_freq();
+  uint64_t start = arch_counter_read();
   uint64_t ticks = (uint64_t)(frq / 1000U) * timeout_ms;
   while (regs->FR & FR_RXFE) {
-    asm volatile ("mrrc p15, 0, %0, %1, c14" : "=r" (lo), "=r" (hi));
-    if ((((uint64_t)hi << 32) | lo) - start >= ticks) {
+    if (arch_counter_read() - start >= ticks) {
       return E_TIMED_OUT;
     }
   }
@@ -290,7 +289,7 @@ void uart_dma_irq_handler(void)
   UartConfig *config = s_uart_configs[s_buffered_channel];
   volatile DmaChannelRegs *ch = DMA_CHANNEL(config->dma_channel);
   ch->CS = DMA_CS_INT;   // write-1-to-clear the channel interrupt latch
-  __asm__ volatile ("dsb sy" ::: "memory");
+  arch_dsb();
   semaphore_give(&uart_dma_done);
 }
 

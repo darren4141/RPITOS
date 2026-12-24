@@ -1,5 +1,6 @@
 // See README.md for what this sample demonstrates.
 
+#include "arch.h"
 #include "companion_core.h"
 #include "dfu_trigger.h"
 #include "gentimer.h"
@@ -128,7 +129,7 @@ static void core1_kmain(void)
 
   uart_tx_raw('[');uart_tx_raw('R');uart_tx_raw('2');uart_tx_raw(']'); // DEBUG: tasks created, about to start scheduler
 
-  __asm__ volatile ("cpsie i" ::: "memory");
+  arch_irq_enable();
   scheduler_start();                                                   // never returns
 }
 
@@ -202,7 +203,7 @@ void kmain(void)
     uart_print("core 0: companion_core_start failed\r\n");
   }
 
-  __asm__ volatile ("cpsie i" ::: "memory");
+  arch_irq_enable();
 
   scheduler_start();
 }

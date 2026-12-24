@@ -1,5 +1,7 @@
 #include "spinlock.h"
 
+#include "arch.h"
+
 void spinlock_init(Spinlock *lock)
 {
   for (uint32_t i = 0; i < COMPANION_CORE_MAX_CORES; i++) {
@@ -16,7 +18,7 @@ void spinlock_acquire(Spinlock *lock)
   // our ticket mid-computation knows to wait rather than race ahead — the
   // classic Bakery two-step publish.
   lock->choosing[me] = 1;
-  __asm__ volatile ("dmb sy" ::: "memory");
+  arch_dmb();
 
   uint32_t max_ticket = 0;
   for (uint32_t i = 0; i < COMPANION_CORE_MAX_CORES; i++) {
@@ -26,9 +28,9 @@ void spinlock_acquire(Spinlock *lock)
     }
   }
   lock->ticket[me] = max_ticket + 1;
-  __asm__ volatile ("dmb sy" ::: "memory");
+  arch_dmb();
   lock->choosing[me] = 0;
-  __asm__ volatile ("dmb sy" ::: "memory");
+  arch_dmb();
 
   // Wait for every core that either has a smaller ticket, or tied with a
   // smaller core id (the standard Bakery tie-break) — lexicographic order
@@ -39,12 +41,12 @@ void spinlock_acquire(Spinlock *lock)
     }
 
     while (lock->choosing[i]) {
-      __asm__ volatile ("dmb sy" ::: "memory");
+      arch_dmb();
     }
 
     while (1) {
       uint32_t their_ticket = lock->ticket[i];
-      __asm__ volatile ("dmb sy" ::: "memory");
+      arch_dmb();
 
       if (their_ticket == 0) {
         break;   // core i isn't competing for the lock
@@ -59,14 +61,14 @@ void spinlock_acquire(Spinlock *lock)
     }
   }
 
-  __asm__ volatile ("dmb sy" ::: "memory");
+  arch_dmb();
 }
 
 void spinlock_release(Spinlock *lock)
 {
   uint32_t me = companion_core_id();
 
-  __asm__ volatile ("dmb sy" ::: "memory");   // critical-section writes visible before we step out of line
+  arch_dmb();   // critical-section writes visible before we step out of line
   lock->ticket[me] = 0;
-  __asm__ volatile ("dsb sy" ::: "memory");   // visible to other cores before this function returns
+  arch_dsb();   // visible to other cores before this function returns
 }

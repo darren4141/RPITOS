@@ -1,3 +1,4 @@
+#include "arch.h"
 #include "boot_flags.h"
 #include "delay.h"
 #include "dfu_trigger.h"
@@ -197,7 +198,7 @@ void kmain(void)
   watchdog_init(&watchdog_config);
   watchdog_task_start();
 
-  __asm__ volatile ("cpsie i" ::: "memory");
+  arch_irq_enable();
 
   scheduler_start();
 }

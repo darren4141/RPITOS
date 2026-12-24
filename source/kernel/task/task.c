@@ -1,3 +1,4 @@
+#include "arch.h"
 #include "companion_core.h"
 #include "interrupts.h"
 #include "task.h"
@@ -14,34 +15,6 @@ static uint16_t task_counter[COMPANION_CORE_MAX_CORES] = { 0 };
 static TaskControlBlock tcb_pool[COMPANION_CORE_MAX_CORES][MAX_NUM_TASKS];
 
 static void task_exit_trap(void);
-
-static StackType_t *task_init_stack(StackType_t *top_of_stack, TaskFunction task_function, void *task_params)
-{
-  // SPSR — SVC mode, interrupts enabled, Thumb or ARM
-  *top_of_stack = 0x00000013;      // SVC mode, ARM state, IRQs enabled
-  top_of_stack--;
-
-  // PC — task entry point
-  *top_of_stack = (StackType_t)task_function;
-  top_of_stack--;
-
-  // LR — must match the [r0-r12][lr][pc][spsr] frame that _irq_handler saves
-  // with push {r0-r12, lr}. Points at the exit trap so a task function that
-  // returns is caught instead of branching to garbage.
-  *top_of_stack = (StackType_t)task_exit_trap;
-  top_of_stack--;
-
-  // R12 down to R1 — all zero
-  for (int i = 12; i >= 1; i--) {
-    *top_of_stack = 0;
-    top_of_stack--;
-  }
-
-  // R0 — task argument
-  *top_of_stack = (StackType_t)task_params;
-
-  return top_of_stack;
-}
 
 static void task_exit_trap(void)
 {
@@ -99,7 +72,7 @@ StatusCode task_create(TaskFunction task_function, uint16_t stack_depth, TaskPri
   (*p_task_control_block)->wakeup_reason = WAKEUP_REASON_NONE;
 
   // initialize stack
-  (*p_task_control_block)->current_sp = task_init_stack((*p_task_control_block)->stack_high, task_function, task_params);
+  (*p_task_control_block)->current_sp = arch_task_stack_init((*p_task_control_block)->stack_high, (uintptr_t)task_function, (uintptr_t)task_exit_trap, task_params);
 
   (*p_task_control_block)->state_list_item.owner = *p_task_control_block;
   (*p_task_control_block)->state_list_item.container = NULL;

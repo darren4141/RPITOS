@@ -1,5 +1,5 @@
 @ Vector table (_start + 8 branches) is shared across all images.
-.include "startup/vectors.s"
+.include "vectors.s"
 
 _reset_handler:
 
@@ -71,7 +71,7 @@ zero_bss$:
     @ Harmless if cores 1-3 already left _sec_park$ for real app code (they're
     @ not polling this address anymore, so the write lands on nobody). Needed
     @ for the case where this bootloader run is the first to kick them out of
-    @ the real armstub (see the matching comment in bootstrap/startup.s) — the
+    @ the real armstub (see the matching comment in bootstrap_startup.s) — the
     @ same read-garbage-and-blx risk applies here too.
     mov  r2, #0
     ldr  r0, =0x88304            @ CORE_MAILBOX_ADDR + 1*4 (mailbox[1])
@@ -87,7 +87,7 @@ zero_bss$:
     @ mailbox instead, so a second armstub-mailbox write lands on nobody. This
     @ makes the bootloader self-sufficient for cases where it is the first code
     @ to run with the secondaries still trapped in the armstub (e.g. loaded
-    @ directly over JTAG, bypassing bootstrap). See bootstrap/startup.s for the
+    @ directly over JTAG, bypassing bootstrap). See bootstrap_startup.s for the
     @ full explanation of this sequence.
     ldr r0, =_secondary_boot$
     ldr r1, =0xFF80009C          @ core 1 mailbox 3 set
@@ -132,7 +132,7 @@ _irq_handler:       b _irq_handler
 _fiq_handler:       b _fiq_handler
 
 @ ── Secondary core bring-up (cores 1-3) ─────────────────────────────────────
-@ Own copy of bootstrap's per-core bring-up (see bootstrap/startup.s for the
+@ Own copy of bootstrap's per-core bring-up (see bootstrap_startup.s for the
 @ full rationale) — bootloader cannot branch into bootstrap's local labels
 @ (separately-linked image, no shared symbol table), so this is a deliberate
 @ duplicate, not a shortcut. Brings each secondary to SVC mode, caches off,

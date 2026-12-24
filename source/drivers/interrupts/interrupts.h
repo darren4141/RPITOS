@@ -3,6 +3,7 @@
 
 #include <stdint.h>
 
+#include "arch.h"
 #include "status.h"
 
 /**
@@ -34,10 +35,7 @@ void irq_dispatch(uint32_t intid);
  */
 static inline uint32_t enter_critical(void)
 {
-  uint32_t cpsr;
-  __asm volatile ("mrs %0, cpsr" : "=r"(cpsr));
-  __asm volatile ("cpsid i"      ::: "memory");
-  return cpsr;
+  return arch_irq_save();
 }
 
 /**
@@ -45,7 +43,7 @@ static inline uint32_t enter_critical(void)
  */
 static inline void exit_critical(uint32_t saved_cpsr)
 {
-  __asm volatile ("msr cpsr_c, %0" :: "r"(saved_cpsr) : "memory");
+  arch_irq_restore(saved_cpsr);
 }
 
 #endif

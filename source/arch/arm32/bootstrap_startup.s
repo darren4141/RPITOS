@@ -1,5 +1,5 @@
 @ Vector table (_start + 8 branches) is shared across all images.
-.include "startup/vectors.s"
+.include "vectors.s"
 
 _reset_handler:
 

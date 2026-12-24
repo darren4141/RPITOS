@@ -1,5 +1,6 @@
 #include <stdint.h>
 
+#include "arch.h"
 #include "crc.h"
 #include "dfu_receive.h"
 #include "emmc.h"
@@ -112,8 +113,8 @@ void kmain(void)
 #endif
   uart_drain();
 
-  __asm__ volatile ("dsb sy" ::: "memory");
-  __asm__ volatile ("isb"    ::: "memory");
+  arch_dsb();
+  arch_isb();
 
   void (*boot_entry)(void) = (void (*)(void)) BOOTLOADER_LOAD_ADDR;
   boot_entry();

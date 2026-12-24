@@ -1,7 +1,7 @@
 # wiper
 
 Recovery utility for the Raspberry Pi CM4 — flashed in place of the
-bootloader (it reuses the bootloader's `startup.s` and load address,
+bootloader (it reuses the bootloader's startup file and load address,
 `0x10000`, via `SAMPLE_STARTUP_OVERRIDE`) to force a device with a broken
 or unwanted app back into DFU mode.
 
