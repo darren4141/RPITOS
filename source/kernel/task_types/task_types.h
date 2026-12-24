@@ -3,7 +3,9 @@
 
 #include <stdint.h>
 
+#ifndef MAX_NUM_TASKS
 #define MAX_NUM_TASKS  16
+#endif
 #define TASK_WATERMARK 0x5A
 
 typedef enum {

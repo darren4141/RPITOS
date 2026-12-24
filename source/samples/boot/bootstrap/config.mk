@@ -1,18 +1,11 @@
-# Drivers to compile
-SAMPLE_DRIVERS         := gpio uart emmc crc
+# Components main.c uses directly; deps.mk adds whatever those need.
+SAMPLE_COMPONENTS := gpio uart emmc crc
 
-# No RTOS kernel, no boot-domain components, no libraries
-SAMPLE_KERNEL          :=
-SAMPLE_BOOT_COMPONENTS :=
-SAMPLE_LIBS            :=
+# Uses its own startup.s, picked up automatically by the Makefile.
 
-# Uses its own startup.s (source/samples/boot/bootstrap/startup.s), picked up
-# automatically by the per-sample startup.s rule in the Makefile.
-
-# Boot-sequence telemetry — links telemetry_frame.o + telemetry_boot.o (the
-# unlocked, no-RTOS senders; see md/client/device/boot_init_tracking.md).
-# Not the app-side SAMPLE_TELEMETRY=1 path — no scheduler/companion_core here.
+# Boot-sequence telemetry: links the unlocked, no-RTOS senders
+# (telemetry_boot.c), not the app-side SAMPLE_TELEMETRY path.
 SAMPLE_TELEMETRY_BOOT := 1
 
-# Extra compiler flags
-SAMPLE_EXTRA_CFLAGS    := -march=armv8-a+crc -DUART_MINIMAL -DRTOS_TELEMETRY
+# UART_MINIMAL also keeps deps.mk from pulling in the RTOS.
+SAMPLE_EXTRA_CFLAGS := -march=armv8-a+crc -DUART_MINIMAL -DRTOS_TELEMETRY

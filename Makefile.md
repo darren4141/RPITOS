@@ -16,3 +16,40 @@ rebuilt it and its bounds check (`type >= NUM_TELEMETRY_PACKET_TYPES`) kept
 silently dropping both new packet types — no compile error, no warning, just
 bytes that never reached the wire. See `md/client/device/sync_view.md`'s
 postmortem.
+
+## Component dependencies (`deps.mk`)
+
+`config.mk` lists only what `main.c` uses directly. The Makefile then follows
+the `DEPS_<name>` lines in `deps.mk` to build the full component list.
+
+- **Adding a component:** create `source/<category>/<name>/<name>.c` and add a
+  `DEPS_<name>` line with what it calls directly (no line needed if nothing).
+  Names must be unique across categories.
+- **A missing entry** shows up as an undefined reference at link time. An
+  unknown name stops the build with `unknown component '<name>'`.
+- **Circular dependencies are fine** (`scheduler`, `uart` and `semaphore` need
+  each other); each component is only visited once.
+- **Weak hooks are not listed.** `scheduler` falls back to no-op stubs without
+  `dfu_trigger` or `software_timer`, so leaving `dfu_trigger` out of a sample
+  silently removes its running-app DFU trigger — there is no link error.
+- `UART_MINIMAL` and `WATCHDOG_MINIMAL` shrink the dependencies of the
+  components they affect, which keeps the RTOS out of the boot images.
+
+## Rebuilding on config changes
+
+Every object depends on `Makefile`, `deps.mk` and the sample's `config.mk`, so
+changing a flag or removing a component takes effect without `make clean`.
+
+## Per-sample limits
+
+These headers only set a default, so a sample can override them in `config.mk`:
+
+```make
+SAMPLE_EXTRA_CFLAGS += -DMAX_NUM_TASKS=32 -DUART_BUFFER_SIZE=1024
+```
+
+| Limit | Default | Notes |
+|---|---|---|
+| `MAX_NUM_TASKS` | 16 | per core |
+| `UART_BUFFER_SIZE` | 2056 | entries, 4 bytes each; indices are `uint16_t` |
+| `TELEMETRY_TICK_RING_DEPTH` | 8 | per core; indices are `uint8_t` |

@@ -13,7 +13,9 @@
 
 #define TELEMETRY_TASK_NAME_MAX 16U
 
+#ifndef TELEMETRY_TICK_RING_DEPTH
 #define TELEMETRY_TICK_RING_DEPTH 8U   // per-core tick-state ring depth
+#endif
 
 typedef enum {
   PKT_HEARTBEAT        = 0,
