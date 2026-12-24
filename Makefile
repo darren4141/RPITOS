@@ -152,9 +152,9 @@ else
 # Default: build all valid samples from samples.json
 # ─────────────────────────────────────────────────────────────────────────────
 
-VALID_SAMPLES := $(shell grep -oE '"[a-z_]+/[a-z_]+"' samples.json | tr -d '"')
+VALID_SAMPLES := $(shell grep -oE '"[a-z0-9_]+/[a-z0-9_]+"' samples.json | tr -d '"')
 
-.PHONY: all clean $(VALID_SAMPLES)
+.PHONY: all clean check-samples $(VALID_SAMPLES)
 all: $(VALID_SAMPLES)
 
 $(VALID_SAMPLES):
@@ -162,5 +162,16 @@ $(VALID_SAMPLES):
 
 clean:
 	rm -rf build/
+
+# Compares sample folders with what `make` would build, so a sample left out of
+# samples.json fails CI instead of being silently skipped.
+SAMPLE_FOLDERS := $(patsubst source/samples/%/.,%,$(wildcard source/samples/*/*/.))
+UNLISTED       := $(filter-out $(VALID_SAMPLES),$(SAMPLE_FOLDERS))
+NO_FOLDER      := $(filter-out $(SAMPLE_FOLDERS),$(VALID_SAMPLES))
+
+check-samples:
+	$(if $(UNLISTED),$(error Not listed in samples.json: $(UNLISTED)))
+	$(if $(NO_FOLDER),$(error Listed in samples.json but has no folder: $(NO_FOLDER)))
+	@echo "samples.json lists all $(words $(SAMPLE_FOLDERS)) samples"
 
 endif
