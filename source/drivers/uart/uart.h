@@ -89,7 +89,9 @@ typedef enum {
   UART_BAUDRATE_921600,
 } UartBaudrate;
 
+#ifndef UART_BUFFER_SIZE
 #define UART_BUFFER_SIZE         2056
+#endif
 
 // Sentinel for UartConfig.rx_pin — TX-only channel, no RX pin/IRQ set up.
 #define UART_PIN_NONE            0xFFU

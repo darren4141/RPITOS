@@ -47,10 +47,12 @@ make SAMPLE=boot/bootloader   # build the bootloader image
 make clean                    # rm -rf build/
 ```
 
-Toolchain: `arm-none-eabi-{gcc,as,ld,objcopy,objdump}`. Each sample declares its own
-component list (drivers/kernel/boot/libs it links, telemetry on/off) in a `config.mk`
-next to its `main.c` — this is how, e.g., the bootloader excludes the RTOS kernel
-entirely, or `multicore_full_demo` opts into telemetry.
+Toolchain: `arm-none-eabi-{gcc,as,ld,objcopy,objdump}`. Each sample has a `config.mk`
+next to its `main.c` listing the components it uses directly (`SAMPLE_COMPONENTS`),
+telemetry on/off, and extra flags. `deps.mk` adds whatever those components need, so an
+I2C sample lists `i2c` and gets `mailbox` automatically. Leaving a component out keeps it
+out of the image — this is how, e.g., the bootloader excludes the RTOS kernel entirely.
+See [Makefile.md](Makefile.md) for adding components and overriding limits per sample.
 
 ## Tasks
 

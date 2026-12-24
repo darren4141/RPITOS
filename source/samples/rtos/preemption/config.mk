@@ -1,5 +1,3 @@
-SAMPLE_DRIVERS         := gpio uart gentimer gic jtag reset interrupts watchdog emmc crc dma
-SAMPLE_KERNEL          := scheduler task semaphore heap software_timer companion_core spinlock
-SAMPLE_BOOT_COMPONENTS := dfu_trigger boot_flags
-SAMPLE_LIBS            :=
-SAMPLE_EXTRA_CFLAGS    :=
+# Components main.c uses directly; deps.mk adds whatever those need.
+SAMPLE_COMPONENTS := uart gentimer gic jtag watchdog scheduler task software_timer dfu_trigger \
+                     gpio

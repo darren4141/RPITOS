@@ -34,7 +34,10 @@ SECTIONS {
 		_irq_stack_bottom = .;  . += 0x400;  _irq_stack_top = .;
 		_abt_stack_bottom = .;  . += 0x200;  _abt_stack_top = .;
 		_und_stack_bottom = .;  . += 0x200;  _und_stack_top = .;
-		_sys_stack_bottom = .;  . += 0x1000; _sys_stack_top = .;
+		/* SYS mode is set up like every other mode but never actually entered
+		   at runtime — kmain runs entirely in SVC. Minimal placeholder only,
+		   same reasoning as the secondary-core SYS/FIQ stacks below. */
+		_sys_stack_bottom = .;  . += 0x40;   _sys_stack_top = .;
 		_svc_stack_bottom = .;  . += 0x1000; _svc_stack_top = .;
 
 		/* Secondary-core (1..3) banked stacks — one region per mode, each

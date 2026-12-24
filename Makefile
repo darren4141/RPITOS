@@ -30,10 +30,8 @@ SAMPLE_OUT      := build/$(SAMPLE)
 SAMPLE_OBJ      := build/$(SAMPLE)/o
 
 # Per-sample declarations — expected variables:
-#   SAMPLE_DRIVERS         — component names under source/drivers/<name>/
-#   SAMPLE_KERNEL          — component names under source/kernel/<name>/
-#   SAMPLE_BOOT_COMPONENTS — component names under source/boot/<name>/
-#   SAMPLE_LIBS            — component names under source/libraries/<name>/
+#   SAMPLE_COMPONENTS      — components main.c uses directly, from drivers/kernel/boot/libraries;
+#                            deps.mk pulls in whatever those need
 #   SAMPLE_TELEMETRY       — set to 1 to link source/telemetry/telemetry_frame.c + telemetry.c (RTOS app builds; gate the code itself with -DRTOS_TELEMETRY in SAMPLE_EXTRA_CFLAGS)
 #   SAMPLE_TELEMETRY_BOOT  — set to 1 to link source/telemetry/telemetry_frame.c + telemetry_boot.c instead (bootstrap/bootloader — no RTOS, unlocked senders; mutually exclusive with SAMPLE_TELEMETRY)
 #   SAMPLE_EXTRA_CFLAGS    — additional flags (optional, defaults to empty)
@@ -41,6 +39,22 @@ SAMPLE_EXTRA_CFLAGS :=
 SAMPLE_TELEMETRY    :=
 SAMPLE_TELEMETRY_BOOT :=
 include $(SAMPLE_DIR)/config.mk
+include deps.mk
+
+# Telemetry senders live outside the component tree, so name their needs here.
+ifneq ($(SAMPLE_TELEMETRY)$(SAMPLE_TELEMETRY_BOOT),)
+SAMPLE_COMPONENTS += crc uart
+endif
+
+# Expand SAMPLE_COMPONENTS to everything it depends on. Checking COMPONENTS
+# before recursing is what lets circular dependencies terminate.
+COMPONENTS :=
+add_component = $(if $(filter $1,$(COMPONENTS)),,$(eval COMPONENTS += $1)$(foreach d,$(DEPS_$1),$(call add_component,$d)))
+_ := $(foreach c,$(SAMPLE_COMPONENTS),$(call add_component,$c))
+
+# Names are unique across source/*/, so the path can be looked up.
+component_src = $(wildcard source/*/$1/$1.c)
+$(foreach c,$(COMPONENTS),$(if $(call component_src,$c),,$(error $(SAMPLE): unknown component '$c')))
 
 # -MMD -MP: per-object header dependency tracking, so header-only changes
 # trigger rebuilds too — see Makefile.md.
@@ -54,10 +68,7 @@ SAMPLE_STARTUP := $(or $(SAMPLE_STARTUP_OVERRIDE),$(wildcard $(SAMPLE_DIR)/start
 SAMPLE_OBJECTS := \
   $(SAMPLE_OBJ)/startup.o \
   $(SAMPLE_OBJ)/main.o \
-  $(patsubst %,$(SAMPLE_OBJ)/%.o,$(SAMPLE_DRIVERS)) \
-  $(patsubst %,$(SAMPLE_OBJ)/%.o,$(SAMPLE_KERNEL)) \
-  $(patsubst %,$(SAMPLE_OBJ)/%.o,$(SAMPLE_BOOT_COMPONENTS)) \
-  $(patsubst %,$(SAMPLE_OBJ)/%.o,$(SAMPLE_LIBS))
+  $(patsubst %,$(SAMPLE_OBJ)/%.o,$(COMPONENTS))
 
 ifeq ($(SAMPLE_TELEMETRY),1)
 SAMPLE_OBJECTS += $(SAMPLE_OBJ)/telemetry_frame.o $(SAMPLE_OBJ)/telemetry.o
@@ -88,6 +99,10 @@ $(SAMPLE_OUT)/$(SAMPLE_NAME).hex: $(SAMPLE_OUT)/$(SAMPLE_NAME).elf
 $(SAMPLE_OUT)/$(SAMPLE_NAME).list: $(SAMPLE_OUT)/$(SAMPLE_NAME).elf
 	$(ARMGNU)-objdump -d $< > $@
 
+# Rebuild when the configuration changes: flags and the component list come from
+# these files, and make does not track either by itself.
+$(SAMPLE_OBJECTS): Makefile deps.mk $(SAMPLE_DIR)/config.mk
+
 # ── Compile rules ─────────────────────────────────────────────────────────────
 $(SAMPLE_OBJ)/startup.o: $(SAMPLE_STARTUP) | $(SAMPLE_OBJ)
 	$(ARMGNU)-as $< -o $@
@@ -98,14 +113,11 @@ $(SAMPLE_OBJ)/%.o: $(SAMPLE_DIR)/%.c | $(SAMPLE_OBJ)
 # Generate one explicit rule per component (pattern rules don't support % twice
 # in a single prerequisite path, e.g. source/drivers/%/%.c).
 define COMPILE_RULE
-$(SAMPLE_OBJ)/$(1).o: $(2)/$(1)/$(1).c | $(SAMPLE_OBJ)
+$(SAMPLE_OBJ)/$(1).o: $(2) | $(SAMPLE_OBJ)
 	$(ARMGNU)-gcc $(CFLAGS) -c $$< -o $$@
 endef
 
-$(foreach d,$(SAMPLE_DRIVERS),       $(eval $(call COMPILE_RULE,$d,source/drivers)))
-$(foreach d,$(SAMPLE_KERNEL),        $(eval $(call COMPILE_RULE,$d,source/kernel)))
-$(foreach d,$(SAMPLE_BOOT_COMPONENTS),$(eval $(call COMPILE_RULE,$d,source/boot)))
-$(foreach d,$(SAMPLE_LIBS),          $(eval $(call COMPILE_RULE,$d,source/libraries)))
+$(foreach c,$(COMPONENTS),$(eval $(call COMPILE_RULE,$c,$(call component_src,$c))))
 
 # telemetry_*.c live flat under source/telemetry/ (not nested per-component like the libraries above)
 $(SAMPLE_OBJ)/telemetry.o: source/telemetry/telemetry.c | $(SAMPLE_OBJ)
