@@ -141,7 +141,7 @@ void task_5_func(void *params)
   uint32_t count_5 = 0;
   while (1) {
     count_5++;
-    uart_printf("(%d) Task 5 | %d | %d | %d |\r\n", count_5, (uint32_t)tcb_5->stack_base, (uint32_t)tcb_5->current_sp, (uint32_t)tcb_5->stack_high);
+    uart_printf("(%d) Task 5 | %d | %d | %d |\r\n", count_5, (uint32_t)(uintptr_t)tcb_5->stack_base, (uint32_t)(uintptr_t)tcb_5->current_sp, (uint32_t)(uintptr_t)tcb_5->stack_high);
     task_delay_ms(200);
   }
 }

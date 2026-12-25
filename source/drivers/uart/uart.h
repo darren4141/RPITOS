@@ -293,6 +293,6 @@ void uart_printf(const char *fmt, ...);
 /**
  * @brief Print a fixed-format fault report (PC, fault address, status, kind) from a context where the normal printf path may not be safe.
  */
-void uart_fault_report(uint32_t kind, uint32_t pc, uint32_t addr, uint32_t status);
+void uart_fault_report(uint32_t kind, uintptr_t pc, uintptr_t addr, uint32_t status);
 
 #endif

@@ -3,6 +3,8 @@
 
 #include <stdint.h>
 
+#include "arch.h"
+
 #ifndef MAX_NUM_TASKS
 #define MAX_NUM_TASKS  16
 #endif
@@ -36,7 +38,7 @@ typedef struct List List;
 typedef struct ListItem ListItem;
 typedef struct TaskControlBlock TaskControlBlock;
 
-typedef uint32_t StackType_t;
+typedef arch_stack_t StackType_t;
 
 /**
  * @brief Signature for a task entry function, as passed to task_create().

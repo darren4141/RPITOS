@@ -38,16 +38,20 @@ Rust telemetry GUI for watching it all run live.
 Raspberry Pi CM4 (BCM2711, Cortex-A72) running in AArch32 mode. Boot image: `kernel7l.img`.
 `config.txt` must set `arm_64bit=0`.
 
+The RTOS samples also build for 64-bit (AArch64), tested only in QEMU so far; see
+[source/arch/arm64/docs.md](source/arch/arm64/docs.md).
+
 ## Build
 
 ```bash
-make                          # build every sample in samples.json (3 boot images + 7 RTOS samples)
+make                          # build every sample in samples.json (3 boot images + 8 RTOS samples)
 make SAMPLE=rtos/full_demo    # build one sample -> build/rtos/full_demo/{*.elf,.img,.hex,.list,.map}
 make SAMPLE=boot/bootloader   # build the bootloader image
+make ARCH=arm64               # build the RTOS samples for 64-bit -> build/arm64/
 make clean                    # rm -rf build/
 ```
 
-Toolchain: `arm-none-eabi-{gcc,as,ld,objcopy,objdump}`. Each sample has a `config.mk`
+Toolchain: `arm-none-eabi-{gcc,as,ld,objcopy,objdump}`, plus `aarch64-linux-gnu-*` for 64-bit. Each sample has a `config.mk`
 next to its `main.c` listing the components it uses directly (`SAMPLE_COMPONENTS`),
 telemetry on/off, and extra flags. `deps.mk` adds whatever those components need, so an
 I2C sample lists `i2c` and gets `mailbox` automatically. Leaving a component out keeps it
@@ -83,14 +87,14 @@ task_create(my_task, 512, TASK_PRIORITY_3, NULL, &tcb);
 
 ```
 source/
-├── arch/arm32/      all assembly: startup code, vector table, arch.h CPU functions,
-│                     toolchain flags
+├── arch/            arm32 and arm64: all assembly, startup code, vector table, arch.h CPU
+│                     functions, memory map, toolchain flags
 ├── kernel/          scheduler, task, mutex, semaphore, queue, software_timer,
 │                     heap, spinlock, companion_core, task_types
 ├── drivers/          gpio, gic, gentimer, uart, dma, emmc, crc, watchdog, reset,
 │                     interrupts, jtag
-├── boot/             boot, boot_flags, dfu_receive, dfu_trigger, memory_map
-│                     (bootstrap/bootloader/app address contract + DFU state machine)
+├── boot/             boot, boot_flags, dfu_receive, dfu_trigger
+│                     (boot flags + DFU state machine)
 ├── telemetry/        UART telemetry framer + app-side / boot-side senders
 ├── libraries/        tick-based delay, status helpers
 └── samples/

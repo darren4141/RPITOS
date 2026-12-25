@@ -11,7 +11,7 @@
 #include "uart.h"
 #include "watchdog.h"
 
-// Linker symbols from kernel.ld — bound the app's per-mode stacks
+// Linker symbols from app.ld — bound the app's per-mode stacks
 // (.stacks: FIQ, IRQ, ABT, UND, SYS, SVC, in that order, contiguous).
 extern uint32_t _fiq_stack_bottom;
 extern uint32_t _svc_stack_top;
