@@ -7,6 +7,11 @@
 
 #include <stdint.h>
 
+/** One stack slot; task stack depths are counted in these. */
+typedef uint32_t arch_stack_t;
+
+#define ARCH_STACK_ALIGN 4
+
 // ── Interrupt masking ─────────────────────────────────────────────────────────
 
 /** @brief Mask IRQs and return the previous state for arch_irq_restore(). */
@@ -148,7 +153,7 @@ static inline uint32_t arch_crc32_byte(uint32_t crc, uint8_t val)
  * @note Layout [r0-r12][lr][pc][spsr] must match what _irq_handler in
  * startup.s saves and restores.
  */
-static inline uint32_t *arch_task_stack_init(uint32_t *top, uintptr_t entry, uintptr_t return_addr, void *param)
+static inline arch_stack_t *arch_task_stack_init(arch_stack_t *top, uintptr_t entry, uintptr_t return_addr, void *param)
 {
   *top-- = 0x00000013U;       // SPSR: SVC mode, ARM state, IRQs enabled
   *top-- = entry;             // PC

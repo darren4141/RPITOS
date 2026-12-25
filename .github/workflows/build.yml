@@ -25,11 +25,16 @@ jobs:
       - name: Install toolchain
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gcc-arm-none-eabi binutils-arm-none-eabi
+          sudo apt-get install -y --no-install-recommends gcc-arm-none-eabi binutils-arm-none-eabi \
+            gcc-aarch64-linux-gnu
 
       # -k reports every failing sample instead of stopping at the first.
       - name: Build every sample
         run: make -k -j"$(nproc)" --output-sync=target
+
+      - name: Build every RTOS sample for 64-bit
+        if: ${{ !cancelled() }}
+        run: make ARCH=arm64 -k -j"$(nproc)" --output-sync=target
 
       # Shown on the run's summary page, including when a sample fails to build.
       - name: Report sample sizes

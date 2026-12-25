@@ -1,11 +1,12 @@
 ###############################################################################
 # Makefile — rpitos
-# Bare-metal RTOS for Raspberry Pi CM4 (BCM2711, Cortex-A72, AArch32)
+# Bare-metal RTOS for Raspberry Pi CM4 (BCM2711, Cortex-A72, AArch32 or AArch64)
 #
 # Usage:
 #   make                        — build all samples listed in samples.json
 #   make SAMPLE=rtos/full_demo  — build one specific sample
 #   make SAMPLE=boot/bootloader — build the bootloader
+#   make ARCH=arm64             — same, 64-bit (RTOS samples only, into build/arm64/)
 #   make clean                  — remove entire build/ tree
 #   make SAMPLE=rtos/full_demo qemu — run a sample in QEMU
 ###############################################################################
@@ -31,8 +32,9 @@ ifdef SAMPLE
 
 SAMPLE_NAME     := $(word 2,$(subst /, ,$(SAMPLE)))
 SAMPLE_DIR      := source/samples/$(SAMPLE)
-SAMPLE_OUT      := build/$(SAMPLE)
-SAMPLE_OBJ      := build/$(SAMPLE)/o
+SAMPLE_OUT      := $(BUILD_DIR)/$(SAMPLE)
+SAMPLE_OBJ      := $(SAMPLE_OUT)/o
+$(if $(filter $(ARCH_SAMPLES),$(SAMPLE)),,$(error $(SAMPLE) is not available for ARCH=$(ARCH)))
 
 # Per-sample declarations — expected variables:
 #   SAMPLE_COMPONENTS      — components main.c uses directly, from drivers/kernel/boot/libraries;
@@ -59,15 +61,18 @@ COMPONENTS :=
 add_component = $(if $(filter $1,$(COMPONENTS)),,$(eval COMPONENTS += $1)$(foreach d,$(DEPS_$1),$(call add_component,$d)))
 _ := $(foreach c,$(SAMPLE_COMPONENTS),$(call add_component,$c))
 
-# Names are unique across source/*/, so the path can be looked up.
-component_src = $(wildcard source/*/$1/$1.c)
+# Names are unique across source/*/, so the path can be looked up. A component
+# can instead have one version per architecture, in the arch folders.
+component_src = $(or $(wildcard $(ARCH_DIR)/$1.c),$(wildcard source/*/$1/$1.c))
 $(foreach c,$(COMPONENTS),$(if $(call component_src,$c),,$(error $(SAMPLE): unknown component '$c')))
 
 # -MMD -MP: per-object header dependency tracking, so header-only changes
 # trigger rebuilds too — see Makefile.md.
 CFLAGS  := $(CFLAGS_BASE) $(SAMPLE_EXTRA_CFLAGS) -I$(SAMPLE_DIR) -MMD -MP
 LIBGCC  := $(shell $(ARMGNU)-gcc $(CFLAGS_BASE) -print-libgcc-file-name)
-LINKER  := $(SAMPLE_DIR)/$(SAMPLE_NAME).ld
+
+# The boot images have their own <sample>.ld; apps share the arch folder's app.ld.
+LINKER  := $(or $(wildcard $(SAMPLE_DIR)/$(SAMPLE_NAME).ld),$(ARCH_DIR)/app.ld)
 
 # <sample>_startup.s if the arch folder has one, else its shared startup.s.
 # SAMPLE_STARTUP in config.mk names another file from that folder.
@@ -87,14 +92,14 @@ SAMPLE_OBJECTS += $(SAMPLE_OBJ)/telemetry_frame.o $(SAMPLE_OBJ)/telemetry_boot.o
 endif
 
 # ── Targets ──────────────────────────────────────────────────────────────────
-.PHONY: all
+.PHONY: all qemu
 all: $(SAMPLE_OUT)/$(SAMPLE_NAME).elf \
      $(SAMPLE_OUT)/$(SAMPLE_NAME).img \
      $(SAMPLE_OUT)/$(SAMPLE_NAME).hex \
      $(SAMPLE_OUT)/$(SAMPLE_NAME).list
 
 $(SAMPLE_OUT)/$(SAMPLE_NAME).elf: $(SAMPLE_OBJECTS) $(LINKER)
-	$(ARMGNU)-ld --no-undefined $(SAMPLE_OBJECTS) \
+	$(ARMGNU)-ld $(ARCH_LDFLAGS) --no-undefined $(SAMPLE_OBJECTS) \
 	  -Map $(SAMPLE_OUT)/$(SAMPLE_NAME).map \
 	  -o $@ -T $(LINKER) $(LIBGCC)
 
@@ -149,10 +154,8 @@ $(SAMPLE_OBJ):
 	mkdir -p $@
 
 # ── QEMU ─────────────────────────────────────────────────────────────────────
-QEMU = qemu-system-arm
-
-qemu: $(SAMPLE_OUT)/$(SAMPLE_NAME).elf
-	$(QEMU) -M raspi2b -kernel $< -serial stdio -display none -monitor none \
+qemu: all
+	$(QEMU_CMD) -serial stdio -display none -monitor none \
 	  -d int -D qemu.log
 
 else
@@ -160,7 +163,8 @@ else
 # Default: build all valid samples from samples.json
 # ─────────────────────────────────────────────────────────────────────────────
 
-VALID_SAMPLES := $(shell grep -oE '"[a-z0-9_]+/[a-z0-9_]+"' samples.json | tr -d '"')
+LISTED_SAMPLES := $(shell grep -oE '"[a-z0-9_]+/[a-z0-9_]+"' samples.json | tr -d '"')
+VALID_SAMPLES  := $(filter $(ARCH_SAMPLES),$(LISTED_SAMPLES))
 
 .PHONY: all clean check-samples $(VALID_SAMPLES)
 all: $(VALID_SAMPLES)
@@ -174,8 +178,8 @@ clean:
 # Compares sample folders with what `make` would build, so a sample left out of
 # samples.json fails CI instead of being silently skipped.
 SAMPLE_FOLDERS := $(patsubst source/samples/%/.,%,$(wildcard source/samples/*/*/.))
-UNLISTED       := $(filter-out $(VALID_SAMPLES),$(SAMPLE_FOLDERS))
-NO_FOLDER      := $(filter-out $(SAMPLE_FOLDERS),$(VALID_SAMPLES))
+UNLISTED       := $(filter-out $(LISTED_SAMPLES),$(SAMPLE_FOLDERS))
+NO_FOLDER      := $(filter-out $(SAMPLE_FOLDERS),$(LISTED_SAMPLES))
 
 check-samples:
 	$(if $(UNLISTED),$(error Not listed in samples.json: $(UNLISTED)))

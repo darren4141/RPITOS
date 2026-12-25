@@ -1,0 +1,169 @@
+#ifndef ARCH_H
+#define ARCH_H
+
+// Everything C code needs from the CPU itself, 64-bit ARM version. Provides the
+// same functions as the arm32 arch.h. See docs.md.
+
+#include <stdint.h>
+
+/** One stack slot; task stack depths are counted in these. */
+typedef uint64_t arch_stack_t;
+
+#define ARCH_STACK_ALIGN 16   // SP must be 16-byte aligned or accesses fault
+
+// ── Interrupt masking ─────────────────────────────────────────────────────────
+
+/** @brief Mask IRQs and return the previous state for arch_irq_restore(). */
+static inline uint32_t arch_irq_save(void)
+{
+  uint64_t daif;
+  __asm__ volatile ("mrs %0, daif" : "=r" (daif));
+  __asm__ volatile ("msr daifset, #2" ::: "memory");
+  return (uint32_t)daif;
+}
+
+/** @brief Restore a state returned by arch_irq_save(). */
+static inline void arch_irq_restore(uint32_t state)
+{
+  __asm__ volatile ("msr daif, %0" :: "r" ((uint64_t)state) : "memory");
+}
+
+static inline void arch_irq_enable(void)
+{
+  __asm__ volatile ("msr daifclr, #2" ::: "memory");
+}
+
+static inline void arch_irq_disable(void)
+{
+  __asm__ volatile ("msr daifset, #2" ::: "memory");
+}
+
+/** @brief Mask IRQs and FIQs — for handing the core over to another image. */
+static inline void arch_irq_fiq_disable(void)
+{
+  __asm__ volatile ("msr daifset, #3" ::: "memory");
+}
+
+// ── Barriers and hints ────────────────────────────────────────────────────────
+
+static inline void arch_dmb(void)
+{
+  __asm__ volatile ("dmb sy" ::: "memory");
+}
+
+static inline void arch_dsb(void)
+{
+  __asm__ volatile ("dsb sy" ::: "memory");
+}
+
+static inline void arch_isb(void)
+{
+  __asm__ volatile ("isb" ::: "memory");
+}
+
+/** @brief Wake cores waiting in wfe. */
+static inline void arch_sev(void)
+{
+  __asm__ volatile ("sev");
+}
+
+static inline void arch_nop(void)
+{
+  __asm__ volatile ("nop");
+}
+
+// ── Core identity ─────────────────────────────────────────────────────────────
+
+/** @brief Number of the calling core, 0-3 (MPIDR). */
+static inline uint32_t arch_core_id(void)
+{
+  uint64_t mpidr;
+  __asm__ volatile ("mrs %0, mpidr_el1" : "=r" (mpidr));
+  return (uint32_t)mpidr & 0x3U;
+}
+
+// ── Generic timer (non-secure physical timer, CNTP) ───────────────────────────
+
+/** @brief Free-running counter (CNTPCT). */
+static inline uint64_t arch_counter_read(void)
+{
+  uint64_t count;
+  __asm__ volatile ("mrs %0, cntpct_el0" : "=r" (count));
+  return count;
+}
+
+/** @brief Counter frequency in Hz as set by firmware (CNTFRQ). */
+static inline uint32_t arch_counter_freq(void)
+{
+  uint64_t frq;
+  __asm__ volatile ("mrs %0, cntfrq_el0" : "=r" (frq));
+  return (uint32_t)frq;
+}
+
+/** @brief Counter value at which the timer interrupt fires (CNTP_CVAL). */
+static inline void arch_timer_set_compare(uint64_t cval)
+{
+  __asm__ volatile ("msr cntp_cval_el0, %0" : : "r" (cval));
+}
+
+/** @brief CNTP_CTL: bit0=ENABLE, bit1=IMASK (0=unmasked), bit2=ISTATUS (RO). */
+static inline void arch_timer_set_control(uint32_t ctl)
+{
+  __asm__ volatile ("msr cntp_ctl_el0, %0" : : "r" ((uint64_t)ctl));
+}
+
+// ── CRC32 instructions ────────────────────────────────────────────────────────
+
+/** @brief Nonzero if this CPU has the CRC32 instructions (ID_AA64ISAR0). */
+static inline uint32_t arch_crc32_supported(void)
+{
+  uint64_t isar0;
+  __asm__ volatile ("mrs %0, id_aa64isar0_el1" : "=r" (isar0));
+  return (uint32_t)(isar0 >> 16) & 0xF;
+}
+
+static inline uint32_t arch_crc32_word(uint32_t crc, uint32_t val)
+{
+  __asm__ volatile ("crc32w %w0, %w1, %w2" : "=r" (crc) : "r" (crc), "r" (val));
+  return crc;
+}
+
+static inline uint32_t arch_crc32_half(uint32_t crc, uint16_t val)
+{
+  __asm__ volatile ("crc32h %w0, %w1, %w2" : "=r" (crc) : "r" (crc), "r" ((uint32_t)val));
+  return crc;
+}
+
+static inline uint32_t arch_crc32_byte(uint32_t crc, uint8_t val)
+{
+  __asm__ volatile ("crc32b %w0, %w1, %w2" : "=r" (crc) : "r" (crc), "r" ((uint32_t)val));
+  return crc;
+}
+
+// ── Initial task stack ────────────────────────────────────────────────────────
+
+/**
+ * @brief Build the frame a never-yet-run task is first resumed from.
+ * @param top Highest slot of the task's stack.
+ * @param return_addr Where the task lands if its entry function returns.
+ * @return The stack pointer to store in the task's TCB.
+ * @note Layout [x0-x30][elr][spsr][pad] must match what _irq_handler in
+ * startup.s saves and restores.
+ */
+static inline arch_stack_t *arch_task_stack_init(arch_stack_t *top, uintptr_t entry, uintptr_t return_addr, void *param)
+{
+  uintptr_t end = (uintptr_t)(top + 1) & ~(uintptr_t)(ARCH_STACK_ALIGN - 1);
+  arch_stack_t *frame = (arch_stack_t *)end - 34;
+
+  for (int i = 1; i < 30; i++) {
+    frame[i] = 0U;                 // x1-x29
+  }
+  frame[0] = (uintptr_t)param;     // x0
+  frame[30] = return_addr;         // x30 (LR)
+  frame[31] = entry;               // ELR: where eret resumes
+  frame[32] = 0x5U;                // SPSR: EL1 with its own SP, interrupts enabled
+  frame[33] = 0U;
+  return frame;
+}
+
+#endif

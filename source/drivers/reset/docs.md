@@ -2,7 +2,8 @@
 
 Two ways to get back to the bootloader, with different tradeoffs. See
 `reset.h` for the one-line summary of each; the reasoning behind having
-both is below.
+both is below. The code is in `source/arch/<arch>/reset.c`; this describes the
+32-bit version. On arm64 there is no bootloader, so both reset the board.
 
 ## `system_hard_reset()`
 

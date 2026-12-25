@@ -1,0 +1,65 @@
+/* Linker script shared by every 64-bit app. */
+ENTRY(_start)
+
+SECTIONS {
+	/* Below the image; must match BOOT_FLAGS_START_ADDR in memory_map.h.
+	   The core mailbox (CORE_MAILBOX_ADDR) is in the same page. */
+	.shared_flags 0x7F000 (NOLOAD) : {
+		_shared_flags_start = .;
+		*(.shared_flags)
+		_shared_flags_end = .;
+	}
+	ASSERT(. <= 0x7F300, "shared flags overlap the core mailbox")
+
+	.init 0x80000 : {
+		KEEP(*(.init))
+	}
+
+	.text : ALIGN(16) {
+		*(.text)
+		*(.text.*)
+	}
+
+	.rodata : ALIGN(16) {
+		*(.rodata)
+		*(.rodata.*)
+	}
+
+	.data : ALIGN(16) {
+		*(.data)
+		*(.data.*)
+	}
+
+	/* startup.s clears this 8 bytes at a time */
+	.bss (NOLOAD) : ALIGN(16) {
+		_bss_start = .;
+		*(.bss)
+		*(.bss.*)
+		*(COMMON)
+		. = ALIGN(16);
+		_bss_end = .;
+	}
+
+	/* Per-core stacks, core 0 at the top. Sizes must match startup.s. */
+	.stacks (NOLOAD) : ALIGN(16) {
+		. += 4 * 0x2000; _boot_stack_top = .;
+		. += 4 * 0x1000; _irq_stack_top = .;
+	}
+
+	.debug_info     0 : { *(.debug_info) }
+	.debug_abbrev   0 : { *(.debug_abbrev) }
+	.debug_line     0 : { *(.debug_line) }
+	.debug_line_str 0 : { *(.debug_line_str) }
+	.debug_str      0 : { *(.debug_str) }
+	.debug_loc      0 : { *(.debug_loc) }
+	.debug_loclists 0 : { *(.debug_loclists) }
+	.debug_ranges   0 : { *(.debug_ranges) }
+	.debug_rnglists 0 : { *(.debug_rnglists) }
+	.debug_aranges  0 : { *(.debug_aranges) }
+	.debug_frame    0 : { *(.debug_frame) }
+	.comment        0 : { *(.comment) }
+
+	/DISCARD/ : {
+		*(*)
+	}
+}

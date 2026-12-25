@@ -682,16 +682,27 @@ static void fault_puthex(uint32_t v)
   }
 }
 
-void uart_fault_report(uint32_t kind, uint32_t pc, uint32_t addr, uint32_t status)
+// The upper half only exists, and is only printed, on 64-bit.
+static void fault_puthex_addr(uintptr_t v)
+{
+  uint32_t high = (uint32_t)((uint64_t)v >> 32);
+  if (high != 0U) {
+    fault_puthex(high);
+    uart_tx_raw(':');
+  }
+  fault_puthex((uint32_t)v);
+}
+
+void uart_fault_report(uint32_t kind, uintptr_t pc, uintptr_t addr, uint32_t status)
 {
   uart_tx_raw('\r');
   uart_tx_raw('\n');
 
   uart_tx_raw('P');uart_tx_raw('C');uart_tx_raw('=');
-  fault_puthex(pc);
+  fault_puthex_addr(pc);
 
   uart_tx_raw(' ');uart_tx_raw('A');uart_tx_raw('=');
-  fault_puthex(addr);
+  fault_puthex_addr(addr);
 
   uart_tx_raw(' ');uart_tx_raw('S');uart_tx_raw('=');
   fault_puthex(status);

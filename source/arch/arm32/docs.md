@@ -6,16 +6,33 @@ All 32-bit ARM code lives here; C elsewhere in `source/` contains no assembly.
 |---|---|
 | `arch.h` | Inline functions for interrupt masking, barriers, core ID, timer, CRC32, and a new task's first stack frame |
 | `arch.mk` | Toolchain prefix and CPU flags |
+| `app.ld` | Linker script for every RTOS app; the boot images have their own |
+| `reset.c` | The `reset` component (`source/drivers/reset/`): jumps back to the bootloader |
+| `memory_map.h` | Addresses shared by the bootstrap, bootloader and apps |
 | `vectors.s` | Exception vector table, included by every startup file |
 | `startup.s` | Startup for RTOS apps: reset, stacks, IRQ handler, companion-core park protocol |
 | `bootstrap_startup.s`, `bootloader_startup.s` | Startup for the boot images (`wiper` reuses the bootloader's) |
 
 The build picks the folder with `ARCH` (default `arm32`). Another architecture
-needs its own folder providing the same `arch.h` functions, an `arch.mk`, and
-startup files with the same names.
+needs its own folder providing the same `arch.h` functions, an `arch.mk`, a
+`memory_map.h`, `app.ld`, `reset.c`, and startup files with the same names; see `arch/arm64`.
 
 `arch_task_stack_init()` and `startup.s`'s `_irq_handler` must agree on the
 task frame layout, so change them together.
+
+## Memory map (`memory_map.h`)
+
+Shared RAM address constants used across the bootstrap → bootloader → app
+handoff chain. All three images are built and linked separately, so these
+addresses are the contract between them.
+
+| Constant | Address | Who loads it |
+|---|---|---|
+| `BOOTSTRAP_START_ADDR` | 0x8000 | GPU firmware loads `kernel7l.img` (bootstrap) here |
+| `BOOTLOADER_START_ADDR` | 0x10000 | bootstrap loads the bootloader here |
+| `BOOT_FLAGS_START_ADDR` | 0x88000 | shared RAM between bootloader and app (see `boot_flags`) |
+| `APP_START_ADDR` | 0x88400 | bootloader loads the app here |
+| `CORE_MAILBOX_ADDR` | 0x88300 | secondary-core entry-point mailbox (see `companion_core`) |
 
 The rest of this file covers `vectors.s` and `startup.s`.
 

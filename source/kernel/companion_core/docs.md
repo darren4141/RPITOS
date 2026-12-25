@@ -16,7 +16,7 @@ for a core doing exactly that.
 Secondary cores start out parked (spinning on `wfe`) by the bootstrap
 image's startup code. `companion_core_start()` writes the entry address into
 `g_core_mailbox[core_id]` — a fixed physical address (`CORE_MAILBOX_ADDR`,
-see `memory_map/docs.md`), not an ordinary `.bss` symbol, because the
+see `source/arch/<arch>/docs.md`), not an ordinary `.bss` symbol, because the
 parking loop (in the bootstrap image) and this writer (in the app image)
 are compiled and linked separately and must agree on the address without
 sharing a symbol table. D-cache is off on every core, so the mailbox write

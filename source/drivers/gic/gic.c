@@ -3,9 +3,9 @@
 #include "arch.h"
 #include "companion_core.h"
 
-#define GICD_BASE      0xFF841000
-#define GICC_BASE      0xFF842000
-#define ARM_LOCAL_BASE 0xFF800000
+#define GICD_BASE      0xFF841000UL
+#define GICC_BASE      0xFF842000UL
+#define ARM_LOCAL_BASE 0xFF800000UL
 
 #define GICD_CTLR      (0x000 / 4)
 #define GICD_ISENABLER(n)     ((0x100 + (n) * 4) / 4)
