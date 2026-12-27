@@ -33,6 +33,13 @@ use `WATCHDOG_RESET_TOLERANCE_INFINITE` (negative) to disable the policy.
 diagnostics, recording *why* the policy fired. Not yet written by the
 bootloader.
 
+## Before the app takes over
+
+The bootloader calls `watchdog_arm()` for 15 s (the hardware maximum) before it starts an
+app, so a hang before `watchdog_init()` still ends in a reset. `watchdog_init()` replaces
+that timeout with the app's own. The bootloader stops the watchdog when it starts, because
+a 32-bit app jumps to it with the watchdog still running.
+
 ## Kick task vs. confirm task
 
 `watchdog_task_start()` arms two software timers, both on the shared

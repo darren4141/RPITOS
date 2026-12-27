@@ -13,7 +13,13 @@
 #include "uart.h"
 #include "watchdog.h"
 
-#define NUM_RETRIES    10U
+#define NUM_RETRIES        10U
+
+// dfu_flash.py sends the trigger every 100 ms, so this allows several tries.
+#define RECOVERY_WINDOW_MS 500U
+
+// An app that hangs before arming its own watchdog resets after this long.
+#define APP_START_TIMEOUT_S 15U
 
 // ARCH_BITS (32 or 64) comes from arch.mk by way of the Makefile.
 #define TO_STRING_(x)  #x
@@ -29,7 +35,6 @@ static const char *s_update_reason = "requested by app";
 static StatusCode s_active_check = E_CORRUPTED;
 
 static void bootloader_init();
-static void bootloader_recovery_window();
 static StatusCode bootloader_execute();
 
 static UartConfig uart_config = {
@@ -50,33 +55,24 @@ static UartConfig telemetry_uart_config = {
 };
 #endif
 
-static void bootloader_recovery_window()
+// Runs on every boot, so a board with a broken app can still be updated.
+static void bootloader_recovery_window(void)
 {
   if (boot_flags.dfu_requested == DFU_REQUEST) {
     return;
   }
 
-  uart_print("boot: recovery window open (100ms) - send DFU trigger to override\r\n");
-
-  uint32_t frq = arch_counter_freq();
-  uint64_t start = arch_counter_read();
-  uint64_t ticks = (uint64_t)frq * 1000 / 1000;
-
+  uart_printf("boot: listening %u ms for an update\r\n", RECOVERY_WINDOW_MS);
   dfu_trigger_reset();
 
-  while (1) {
-    if (arch_counter_read() - start >= ticks) {
-      boot_flags.dfu_requested = DFU_REQUEST;
-      uart_print("boot: recovery window closed\r\n");
-      break;
-    }
+  uint64_t ticks = (uint64_t)arch_counter_freq() * RECOVERY_WINDOW_MS / 1000U;
+  uint64_t start = arch_counter_read();
+  while (arch_counter_read() - start < ticks) {
     uint8_t byte;
     if ((uart_rx_nonblocking(&byte) == E_OK) && dfu_trigger_feed(byte)) {
-      uart_print("boot: DFU trigger received in recovery window\r\n");
+      s_update_reason = "requested at startup";
       boot_flags.dfu_requested = DFU_REQUEST;
-      boot_flags.reset_reason = RESET_REASON_SOFTWARE;
-      dfu_trigger_reset();
-      break;
+      return;
     }
   }
 }
@@ -93,6 +89,7 @@ static const char *policy_text(uint32_t policy)
 static void bootloader_init()
 {
   StatusCode status;
+  watchdog_disable();   // still running if a 32-bit app jumped here
   uart_init(&uart_config);
   uart_print("\r\nboot: rpitos bootloader, " TO_STRING(ARCH_BITS) "-bit, build " BUILD_ID "\r\n");
 
@@ -230,6 +227,12 @@ static void bootloader_init()
 #endif
 }
 
+static void start_app(void)
+{
+  watchdog_arm(APP_START_TIMEOUT_S);
+  boot_jump_to_app();
+}
+
 static StatusCode bootloader_execute()
 {
   StatusCode ret;
@@ -263,14 +266,14 @@ static StatusCode bootloader_execute()
   if (ret != E_OK) {
     return ret;
   }
-  boot_jump_to_app();
+  start_app();
   return E_OK;
 }
 
 void kmain(void)
 {
   bootloader_init();
-  // bootloader_recovery_window();
+  bootloader_recovery_window();
 
   for (uint32_t retries = NUM_RETRIES; retries > 0; retries--) {
     StatusCode ret = bootloader_execute();
@@ -286,8 +289,9 @@ void kmain(void)
       // dfu_receive() validated the image and flipped the active slot to it.
       wdt_meta.wdt_reset_count = 0U;
       STATUS_OK_OR_WARN(wdt_meta_write());
-      boot_load_app(APP_SLOT_TO_SECTOR(wdt_meta.active_app_slot));
-      boot_jump_to_app();
+      if (boot_load_app(APP_SLOT_TO_SECTOR(wdt_meta.active_app_slot)) == E_OK) {
+        start_app();
+      }
     }
     uart_print("boot: DFU recovery failed, retrying\r\n");
   }

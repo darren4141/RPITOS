@@ -23,7 +23,23 @@ Output: `build/boot/bootloader/bootloader32.elf / .img / .hex`. With `ARCH=arm64
 
 ## DFU trigger
 
-Send the 4-byte sequence `DF 00 DF 00` over UART while an app is running, and it restarts into the bootloader to receive an update (see `source/drivers/reset/docs.md`). While the bootloader is waiting for an update, the same sequence starts the transfer. It does not listen for the trigger when it is about to start a valid app: `bootloader_recovery_window()` exists but is switched off.
+Send the 4-byte sequence `DF 00 DF 00` over UART while an app is running, and it restarts into the bootloader to receive an update (see `source/drivers/reset/docs.md`). While the bootloader is waiting for an update, the same sequence starts the transfer.
+
+## Recovering from a broken app
+
+`dfu_flash.py` works whatever the app is doing, with no special steps:
+
+1. The bootloader arms the watchdog for 15 s just before starting the app. An app that
+   hangs before arming its own is reset too.
+2. On every boot the bootloader listens for the trigger for 500 ms before starting the app.
+3. `dfu_flash.py` keeps sending the trigger for 45 s, long enough to cover both.
+
+**Every app must call `watchdog_init()` and kick the watchdog**, or it is reset after 15 s.
+
+What this cannot recover:
+
+- An app that keeps kicking the watchdog but no longer receives on the UART.
+- A bad bootloader or bootstrap image, since the window is in the bootloader.
 
 ## Startup messages
 
@@ -33,6 +49,7 @@ emmc: HS52 (50MHz), 8-bit, 7456 MB
 boot: active slot A, boot 1 since last healthy app (limit 3, then force update)
 boot: slot A (active): OK, 31428 bytes, CRC 0xF9392249
 boot: slot B: empty
+boot: listening 500 ms for an update
 boot: loading slot A, 31428 bytes
 ```
 

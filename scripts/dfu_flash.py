@@ -237,10 +237,13 @@ def build_packet(cmd: int, data: bytes) -> bytes:
 
 def wait_for_dfu_ready(ser: "serial.Serial", router: "_RxRouter",
                         interval_s: float = 0.1,
-                        overall_timeout_s: float = 20.0) -> bool:
+                        overall_timeout_s: float = 45.0) -> bool:
     """
     Repeatedly sends the raw trigger key until a single ACK byte comes back.
     All non-ACK bytes from the target are printed to stdout by the router.
+
+    The timeout covers a hung app: up to 15 s for the watchdog to reset it, then
+    startup, then the bootloader's listening window.
     """
     print("Waiting for target (sending DFU trigger)...", end="", flush=True)
     deadline = time.time() + overall_timeout_s

@@ -127,6 +127,12 @@ bool watchdog_was_wdt_reset(void);
 StatusCode watchdog_init(WatchdogConfig *config);
 
 /**
+ * @brief Start the countdown without a config or eMMC access (timeout clamped to 15 seconds).
+ * @note The bootloader uses this to cover an app until it calls watchdog_init().
+ */
+void watchdog_arm(uint32_t timeout_s);
+
+/**
  * @brief Reset the countdown. Safe to call from any context — a single 32-bit MMIO write is atomic on Cortex-A72.
  */
 void watchdog_kick(void);
