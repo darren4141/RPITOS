@@ -6,8 +6,7 @@ bootloader after it detects a DFU trigger (see `dfu_trigger`).
 ## Wire protocol
 
 A packet is `[0xAA SOF][CMD][LEN hi][LEN lo][DATA...][CRC 4 bytes][0xBB EOF]`,
-parsed byte-at-a-time by `dfu_packet_receive()`'s state machine
-(`PacketState`). Commands (`Commands` in `dfu_receive.h`):
+read by `dfu_packet_receive()`. Commands (`Commands` in `dfu_receive.h`):
 
 | Command | Purpose |
 |---|---|
@@ -18,6 +17,14 @@ parsed byte-at-a-time by `dfu_packet_receive()`'s state machine
 | `CMD_FINISH` | CRC-check, validate, and commit the transfer |
 | `CMD_ABORT` | abandon the session |
 | `CMD_GET_STATUS` / `CMD_RECOVER` | not yet implemented |
+
+## Abandoned transfers
+
+If the host stops partway, the session must end by itself, or the bootloader would
+ignore every later trigger until a power cycle. So every wait has a limit: 3 s for a
+packet to start and 500 ms for the rest of it. Stray bytes do not extend the 3 s, because
+a new `dfu_flash.py` run is already sending triggers. A packet with a bad command, length
+or end byte also ends the session. The bootloader then waits for the next trigger.
 
 ## Commit sequence (`CMD_FINISH`, app image)
 
