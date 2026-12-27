@@ -24,6 +24,10 @@
 #define DAP_BASE       0xFF820000
 
 
+// Printed when waiting for an update.
+static const char *s_update_reason = "requested by app";
+static StatusCode s_active_check = E_CORRUPTED;
+
 static void bootloader_init();
 static void bootloader_recovery_window();
 static StatusCode bootloader_execute();
@@ -77,13 +81,20 @@ static void bootloader_recovery_window()
   }
 }
 
+static const char *policy_text(uint32_t policy)
+{
+  switch (policy) {
+  case WATCHDOG_RESET_POLICY_FORCE_UPDATE: return "force update";
+  case WATCHDOG_RESET_POLICY_ROLLBACK:     return "roll back";
+  default:                                 return "do nothing";
+  }
+}
+
 static void bootloader_init()
 {
   StatusCode status;
   uart_init(&uart_config);
-  uart_print("\r\n\n-------------------Bootloader start, initializing components-------------------\r\n");
-  uart_print("architecture: " TO_STRING(ARCH_BITS) "-bit\r\n");
-  uart_print("uart initialized\r\n");
+  uart_print("\r\nboot: rpitos bootloader, " TO_STRING(ARCH_BITS) "-bit, build " BUILD_ID "\r\n");
 
 #ifdef RTOS_TELEMETRY
   uart_channel_init(UART_CHANNEL_TELEMETRY, &telemetry_uart_config);
@@ -91,48 +102,35 @@ static void bootloader_init()
 #endif
 
   jtag_gpio_init();
-  uart_print("jtag initialized\r\n");
 #ifdef RTOS_TELEMETRY
   telemetry_report_boot_milestone(BOOT_MS_JTAG_INIT_DONE, BOOT_STAGE_BOOTLOADER, 0);
 #endif
 
   boot_flags_init();
 
-  uart_print("boot flags initialized\r\n");
-
   status = emmc_init();
   if (status != E_OK) {
-    uart_printf("emmc module initialization failed with exit code: (%d)\r\n", status);
+    uart_printf("boot: emmc init failed (%s)\r\n", status_name(status));
 #ifdef RTOS_TELEMETRY
     telemetry_report_boot_milestone(BOOT_MS_EMMC_INIT_FAILED, BOOT_STAGE_BOOTLOADER, 0);
 #endif
   }
   else {
-    uart_print("emmc module initialized\r\n");
 #ifdef RTOS_TELEMETRY
     telemetry_report_boot_milestone(BOOT_MS_EMMC_INIT_DONE, BOOT_STAGE_BOOTLOADER, 0);
 #endif
   }
 
   STATUS_OK_OR_WARN(boot_init());
-  uart_print("boot module initialized\r\n");
 #ifdef RTOS_TELEMETRY
   telemetry_report_boot_milestone(BOOT_MS_BOOT_MODULE_INIT_DONE, BOOT_STAGE_BOOTLOADER, 0);
 #endif
   STATUS_OK_OR_WARN(dfu_init());
-  uart_print("dfu module initialized\r\n");
 #ifdef RTOS_TELEMETRY
   telemetry_report_boot_milestone(BOOT_MS_DFU_MODULE_INIT_DONE, BOOT_STAGE_BOOTLOADER, 0);
 #endif
-  uart_print("-------------------Done initializing components-------------------\r\n\n\n");
-
-
-  uart_print("\r\n\n-------------------Checking boot flags and WDG metadata-------------------\r\n");
 
   STATUS_OK_OR_WARN(wdt_meta_read());
-  uart_printf("wdt meta loaded - active app slot %s%s\r\n",
-              APP_SLOT_LETTER(wdt_meta.active_app_slot),
-              wdt_meta.app_slot_trial ? " (trial)" : "");
 #ifdef RTOS_TELEMETRY
   // Snapshot as read from eMMC, before this boot's trial/tolerance logic
   // below may mutate it — see md/client/device/boot_init_tracking.md.
@@ -176,16 +174,22 @@ static void bootloader_init()
   }
 
   wdt_meta.wdt_reset_count++;
-  uart_printf("boot: WDT reset #%u (tolerance=%d, policy=%u)\r\n",
-              wdt_meta.wdt_reset_count,
-              wdt_meta.wdt_reset_tolerance,
-              wdt_meta.wdt_reset_policy);
+  uart_printf("boot: active slot %s, boot %u since last healthy app ",
+              APP_SLOT_LETTER(wdt_meta.active_app_slot), wdt_meta.wdt_reset_count);
+  if (wdt_meta.wdt_reset_tolerance >= 0) {
+    uart_printf("(limit %d, then %s)\r\n", wdt_meta.wdt_reset_tolerance,
+                policy_text(wdt_meta.wdt_reset_policy));
+  }
+  else {
+    uart_print("(no limit)\r\n");
+  }
 
   // ── Reset-tolerance policy (independent of the automatic A/B trial above) ──
   if ((wdt_meta.wdt_reset_tolerance >= 0)
       && ((int32_t)wdt_meta.wdt_reset_count > wdt_meta.wdt_reset_tolerance)) {
     if (wdt_meta.wdt_reset_policy == (uint32_t)WATCHDOG_RESET_POLICY_FORCE_UPDATE) {
-      uart_print("boot: tolerance exceeded, forcing DFU\r\n");
+      uart_print("boot: limit exceeded, forcing an update\r\n");
+      s_update_reason = "too many failed boots";
 #ifdef RTOS_TELEMETRY
       telemetry_report_boot_milestone(BOOT_MS_TOLERANCE_EXCEEDED_FORCE_DFU, BOOT_STAGE_BOOTLOADER, 0);
 #endif
@@ -195,7 +199,7 @@ static void bootloader_init()
     }
     else if (wdt_meta.wdt_reset_policy == (uint32_t)WATCHDOG_RESET_POLICY_ROLLBACK) {
       uint32_t prev = APP_SLOT_OTHER(wdt_meta.active_app_slot);
-      uart_printf("boot: tolerance exceeded, rolling back to slot %s\r\n",
+      uart_printf("boot: limit exceeded, rolling back to slot %s\r\n",
                   APP_SLOT_LETTER(prev));
 #ifdef RTOS_TELEMETRY
       telemetry_report_boot_milestone(BOOT_MS_TOLERANCE_EXCEEDED_ROLLBACK, BOOT_STAGE_BOOTLOADER, 0);
@@ -208,16 +212,13 @@ static void bootloader_init()
     }
   }
 
-  uint32_t active_sector = APP_SLOT_TO_SECTOR(wdt_meta.active_app_slot);
   if (revalidate) {
-    boot_flags.fw_crc_ok = ((boot_validate_app(active_sector) == E_OK)
-                            && boot_app_has_marker(active_sector)) ? 1U : 0U;
-    uart_printf("boot: validated active slot %s -> %s\r\n",
-                APP_SLOT_LETTER(wdt_meta.active_app_slot),
-                boot_flags.fw_crc_ok ? "OK" : "INVALID");
+    s_active_check = boot_check_slot(wdt_meta.active_app_slot, true);
+    boot_flags.fw_crc_ok = (s_active_check == E_OK) ? 1U : 0U;
+    boot_check_slot(APP_SLOT_OTHER(wdt_meta.active_app_slot), false);   // for information only
   }
   else {
-    uart_print("warm boot: trusting preserved boot flags\r\n");
+    uart_print("boot: warm restart, slots not rechecked\r\n");
   }
 
   STATUS_OK_OR_WARN(wdt_meta_write());
@@ -227,7 +228,6 @@ static void bootloader_init()
                                          (boot_flags.dfu_requested == DFU_REQUEST) ? 1U : 0U,
                                          (uint8_t)boot_flags.fw_crc_ok);
 #endif
-  uart_print("-------------------Done checking metadata-------------------\r\n");
 }
 
 static StatusCode bootloader_execute()
@@ -235,24 +235,20 @@ static StatusCode bootloader_execute()
   StatusCode ret;
   bool did_dfu = false;
 
-  uart_print("\r\n\n-------------------Bootloader executing-------------------\r\n");
-
   if (boot_flags.dfu_requested == DFU_REQUEST) {
-    uart_print("DFU requested! entering DFU recv loop...\r\n");
+    uart_printf("boot: waiting for an update over UART: %s\r\n", s_update_reason);
     if (dfu_receive() != E_OK) {
       return E_ABORTED;   // failed: active slot unchanged
     }
     did_dfu = true;
   }
   else if (!boot_flags.fw_crc_ok) {
-    uart_print("No valid app in active slot, entering DFU recv loop...\r\n");
+    uart_printf("boot: waiting for an update over UART: no app to run, slot %s: %s\r\n",
+                APP_SLOT_LETTER(wdt_meta.active_app_slot), boot_check_text(s_active_check));
     if (dfu_receive() != E_OK) {
       return E_ABORTED;
     }
     did_dfu = true;
-  }
-  else {
-    uart_print("Valid app found, loading active slot...\r\n");
   }
 
   // On success dfu_receive() read-back-validated the new image and flipped the
@@ -278,7 +274,7 @@ void kmain(void)
 
   for (uint32_t retries = NUM_RETRIES; retries > 0; retries--) {
     StatusCode ret = bootloader_execute();
-    uart_printf("boot: attempt failed (%d), %u retries left\r\n", ret, retries - 1);
+    uart_printf("boot: attempt failed (%s), %u retries left\r\n", status_name(ret), retries - 1);
   }
 
   uart_print("boot: all retries exhausted, entering DFU recovery loop\r\n");

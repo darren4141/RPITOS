@@ -45,9 +45,11 @@ $(if $(filter $(ARCH_SAMPLES),$(SAMPLE)),,$(error $(SAMPLE) is not available for
 #   SAMPLE_TELEMETRY       — set to 1 to link source/telemetry/telemetry_frame.c + telemetry.c (RTOS app builds; gate the code itself with -DRTOS_TELEMETRY in SAMPLE_EXTRA_CFLAGS)
 #   SAMPLE_TELEMETRY_BOOT  — set to 1 to link source/telemetry/telemetry_frame.c + telemetry_boot.c instead (bootstrap/bootloader — no RTOS, unlocked senders; mutually exclusive with SAMPLE_TELEMETRY)
 #   SAMPLE_EXTRA_CFLAGS    — additional flags (optional, defaults to empty)
+#   SAMPLE_BUILD_ID        — set to 1 to give main.c a BUILD_ID string (optional, see Makefile.md)
 #   SAMPLE_STARTUP         — startup file to use from the arch folder (optional, see STARTUP_SRC below)
 SAMPLE_EXTRA_CFLAGS :=
 SAMPLE_STARTUP      :=
+SAMPLE_BUILD_ID     :=
 SAMPLE_TELEMETRY    :=
 SAMPLE_TELEMETRY_BOOT :=
 include $(SAMPLE_DIR)/config.mk
@@ -118,6 +120,19 @@ $(SAMPLE_OUT)/$(SAMPLE_BIN).list: $(SAMPLE_OUT)/$(SAMPLE_BIN).elf
 # Rebuild when the configuration changes: flags and the component list come from
 # these files, and make does not track either by itself.
 $(SAMPLE_OBJECTS): Makefile deps.mk $(ARCH_DIR)/arch.mk $(SAMPLE_DIR)/config.mk
+
+# The commit, plus "-dirty" for uncommitted source changes. The stamp file only
+# changes when the ID does, so main.c is not recompiled on every build.
+ifeq ($(SAMPLE_BUILD_ID),1)
+BUILD_ID := $(or $(shell git rev-parse --short HEAD 2>/dev/null),unknown)
+BUILD_ID := $(BUILD_ID)$(if $(shell git -c core.autocrlf=input -c core.safecrlf=false -c core.fileMode=false \
+              diff --name-only HEAD -- source Makefile deps.mk 2>/dev/null),-dirty)
+$(SAMPLE_OBJ)/main.o: CFLAGS += -DBUILD_ID='"$(BUILD_ID)"'
+$(SAMPLE_OBJ)/main.o: $(SAMPLE_OBJ)/build_id
+.PHONY: FORCE
+$(SAMPLE_OBJ)/build_id: FORCE | $(SAMPLE_OBJ)
+	@echo '$(BUILD_ID)' | cmp -s - $@ || echo '$(BUILD_ID)' > $@
+endif
 
 # ── Compile rules ─────────────────────────────────────────────────────────────
 $(SAMPLE_OBJ)/startup.o: $(STARTUP_SRC) $(wildcard $(ARCH_DIR)/*.s) | $(SAMPLE_OBJ)

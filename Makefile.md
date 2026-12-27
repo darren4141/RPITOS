@@ -77,3 +77,10 @@ otherwise its `app.ld`.
 Startup code comes from the same folder: `<sample>_startup.s` if it exists,
 otherwise `startup.s`. A sample can name another file from that folder with
 `SAMPLE_STARTUP` in its `config.mk`, as `boot/wiper` does.
+
+## Build ID
+
+`SAMPLE_BUILD_ID := 1` in a `config.mk` defines `BUILD_ID` for that sample's
+`main.c`: the short commit hash, plus `-dirty` if `source/`, `Makefile` or `deps.mk`
+has uncommitted changes, or `unknown` without git. Only the bootloader uses it, so
+its image differs from one commit to the next even when its code does not.

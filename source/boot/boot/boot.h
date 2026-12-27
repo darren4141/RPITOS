@@ -17,6 +17,17 @@ StatusCode boot_init();
 StatusCode boot_validate_app(uint32_t app_sector);
 
 /**
+ * @brief Check a slot's header, CRC and marker, and print the result on one line.
+ * @return E_OK, or E_EMPTY, E_CRC, E_NOTSUPP (wrong marker) or E_DATA (read failed).
+ */
+StatusCode boot_check_slot(uint32_t slot, bool is_active);
+
+/**
+ * @brief Describe a boot_check_slot() result in words.
+ */
+const char *boot_check_text(StatusCode status);
+
+/**
  * @brief Return true if the slot's image carries this architecture's app marker (DFU_APP_MAGIC); prints both values if not.
  */
 bool boot_app_has_marker(uint32_t app_sector);
