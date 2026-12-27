@@ -2,7 +2,7 @@
 .include "vectors.s"
 
     @ DFU-support marker, reached only as data (see docs.md).
-    @ KEEP IN SYNC with DFU_APP_MAGIC in source/boot/dfu_receive/dfu_receive.h.
+    @ KEEP IN SYNC with DFU_APP_MAGIC in memory_map.h.
     .word 0x44465521             @ 0x20  'D' 'F' 'U' '!'
 
 _reset_handler:

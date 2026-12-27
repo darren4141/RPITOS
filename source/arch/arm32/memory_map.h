@@ -7,4 +7,9 @@
 #define APP_START_ADDR        0x88400   // bootloader loads app here
 #define CORE_MAILBOX_ADDR     0x88300
 
+#define EMMC_BOOTLOADER_SLOT_OFFSET 0U
+
+// Marker in every app image; must match the .word in startup.s.
+#define DFU_APP_MAGIC         0x44465521U    // 'D' 'F' 'U' '!'
+
 #endif

@@ -6,7 +6,7 @@
 #   make                        — build all samples listed in samples.json
 #   make SAMPLE=rtos/full_demo  — build one specific sample
 #   make SAMPLE=boot/bootloader — build the bootloader
-#   make ARCH=arm64             — same, 64-bit (RTOS samples only, into build/arm64/)
+#   make ARCH=arm64             — same, 64-bit, into build/arm64/
 #   make clean                  — remove entire build/ tree
 #   make SAMPLE=rtos/full_demo qemu — run a sample in QEMU
 ###############################################################################
@@ -18,7 +18,7 @@ ARCH_DIR := source/arch/$(ARCH)
 $(if $(wildcard $(ARCH_DIR)/arch.mk),,$(error Unknown ARCH '$(ARCH)'))
 include $(ARCH_DIR)/arch.mk
 
-CFLAGS_BASE := $(ARCH_CFLAGS) -ffreestanding -nostdlib -O2 -Wall -g -pipe -I$(ARCH_DIR) \
+CFLAGS_BASE := $(ARCH_CFLAGS) -DARCH_BITS=$(ARCH_BITS) -ffreestanding -nostdlib -O2 -Wall -g -pipe -I$(ARCH_DIR) \
                $(patsubst %,-I%,$(wildcard source/drivers/*)) \
                $(patsubst %,-I%,$(wildcard source/kernel/*)) \
                $(patsubst %,-I%,$(wildcard source/boot/*)) \
@@ -34,6 +34,9 @@ SAMPLE_NAME     := $(word 2,$(subst /, ,$(SAMPLE)))
 SAMPLE_DIR      := source/samples/$(SAMPLE)
 SAMPLE_OUT      := $(BUILD_DIR)/$(SAMPLE)
 SAMPLE_OBJ      := $(SAMPLE_OUT)/o
+# Boot images from both architectures end up side by side on the boot partition,
+# so their file names say which they are (bootloader64.img).
+SAMPLE_BIN      := $(SAMPLE_NAME)$(if $(filter boot/%,$(SAMPLE)),$(ARCH_BITS))
 $(if $(filter $(ARCH_SAMPLES),$(SAMPLE)),,$(error $(SAMPLE) is not available for ARCH=$(ARCH)))
 
 # Per-sample declarations — expected variables:
@@ -71,8 +74,8 @@ $(foreach c,$(COMPONENTS),$(if $(call component_src,$c),,$(error $(SAMPLE): unkn
 CFLAGS  := $(CFLAGS_BASE) $(SAMPLE_EXTRA_CFLAGS) -I$(SAMPLE_DIR) -MMD -MP
 LIBGCC  := $(shell $(ARMGNU)-gcc $(CFLAGS_BASE) -print-libgcc-file-name)
 
-# The boot images have their own <sample>.ld; apps share the arch folder's app.ld.
-LINKER  := $(or $(wildcard $(SAMPLE_DIR)/$(SAMPLE_NAME).ld),$(ARCH_DIR)/app.ld)
+# <sample>.ld if the arch folder has one, else its shared app.ld.
+LINKER  := $(or $(wildcard $(ARCH_DIR)/$(SAMPLE_NAME).ld),$(ARCH_DIR)/app.ld)
 
 # <sample>_startup.s if the arch folder has one, else its shared startup.s.
 # SAMPLE_STARTUP in config.mk names another file from that folder.
@@ -93,23 +96,23 @@ endif
 
 # ── Targets ──────────────────────────────────────────────────────────────────
 .PHONY: all qemu
-all: $(SAMPLE_OUT)/$(SAMPLE_NAME).elf \
-     $(SAMPLE_OUT)/$(SAMPLE_NAME).img \
-     $(SAMPLE_OUT)/$(SAMPLE_NAME).hex \
-     $(SAMPLE_OUT)/$(SAMPLE_NAME).list
+all: $(SAMPLE_OUT)/$(SAMPLE_BIN).elf \
+     $(SAMPLE_OUT)/$(SAMPLE_BIN).img \
+     $(SAMPLE_OUT)/$(SAMPLE_BIN).hex \
+     $(SAMPLE_OUT)/$(SAMPLE_BIN).list
 
-$(SAMPLE_OUT)/$(SAMPLE_NAME).elf: $(SAMPLE_OBJECTS) $(LINKER)
+$(SAMPLE_OUT)/$(SAMPLE_BIN).elf: $(SAMPLE_OBJECTS) $(LINKER)
 	$(ARMGNU)-ld $(ARCH_LDFLAGS) --no-undefined $(SAMPLE_OBJECTS) \
-	  -Map $(SAMPLE_OUT)/$(SAMPLE_NAME).map \
+	  -Map $(SAMPLE_OUT)/$(SAMPLE_BIN).map \
 	  -o $@ -T $(LINKER) $(LIBGCC)
 
-$(SAMPLE_OUT)/$(SAMPLE_NAME).img: $(SAMPLE_OUT)/$(SAMPLE_NAME).elf
+$(SAMPLE_OUT)/$(SAMPLE_BIN).img: $(SAMPLE_OUT)/$(SAMPLE_BIN).elf
 	$(ARMGNU)-objcopy $< -O binary $@
 
-$(SAMPLE_OUT)/$(SAMPLE_NAME).hex: $(SAMPLE_OUT)/$(SAMPLE_NAME).elf
+$(SAMPLE_OUT)/$(SAMPLE_BIN).hex: $(SAMPLE_OUT)/$(SAMPLE_BIN).elf
 	$(ARMGNU)-objcopy $< -O ihex $@
 
-$(SAMPLE_OUT)/$(SAMPLE_NAME).list: $(SAMPLE_OUT)/$(SAMPLE_NAME).elf
+$(SAMPLE_OUT)/$(SAMPLE_BIN).list: $(SAMPLE_OUT)/$(SAMPLE_BIN).elf
 	$(ARMGNU)-objdump -d $< > $@
 
 # Rebuild when the configuration changes: flags and the component list come from
@@ -117,7 +120,7 @@ $(SAMPLE_OUT)/$(SAMPLE_NAME).list: $(SAMPLE_OUT)/$(SAMPLE_NAME).elf
 $(SAMPLE_OBJECTS): Makefile deps.mk $(ARCH_DIR)/arch.mk $(SAMPLE_DIR)/config.mk
 
 # ── Compile rules ─────────────────────────────────────────────────────────────
-$(SAMPLE_OBJ)/startup.o: $(STARTUP_SRC) | $(SAMPLE_OBJ)
+$(SAMPLE_OBJ)/startup.o: $(STARTUP_SRC) $(wildcard $(ARCH_DIR)/*.s) | $(SAMPLE_OBJ)
 	$(ARMGNU)-as -I$(ARCH_DIR) $< -o $@
 
 $(SAMPLE_OBJ)/%.o: $(SAMPLE_DIR)/%.c | $(SAMPLE_OBJ)

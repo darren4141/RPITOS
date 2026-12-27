@@ -9,7 +9,7 @@
 #include "telemetry.h"
 #include "uart.h"
 
-static uint8_t current_sector[SECTOR_SIZE];
+static uint8_t current_sector[SECTOR_SIZE] __attribute__((aligned(4)));
 static uint32_t current_sector_counter;
 static uint32_t app_ram_offset;
 
@@ -64,6 +64,20 @@ StatusCode boot_validate_app(uint32_t app_sector)
   return (actual_crc == expected_crc) ? E_OK : E_CORRUPTED;
 }
 
+bool boot_app_has_marker(uint32_t app_sector)
+{
+  if (emmc_read_blocks(app_sector + 1U, current_sector, 1U) != E_OK) {
+    return false;
+  }
+  uint32_t marker = *(const uint32_t *)&current_sector[DFU_APP_MARKER_OFFSET];
+  if (marker != DFU_APP_MAGIC) {
+    uart_printf("boot: wrong app marker 0x%08X, expected 0x%08X - built for another architecture?\r\n",
+                marker, DFU_APP_MAGIC);
+    return false;
+  }
+  return true;
+}
+
 StatusCode boot_load_app(uint32_t app_sector)
 {
   uart_print("Loading app");
@@ -113,6 +127,7 @@ void boot_jump_to_app()
 
   // memory barrier - ensure all memory writes are visible
   arch_dsb();
+  arch_icache_invalidate();   // on arm64 the app loads over the bootstrap
   arch_isb();
 
   // jump

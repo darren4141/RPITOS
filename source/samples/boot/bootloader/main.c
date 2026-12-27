@@ -15,6 +15,10 @@
 
 #define NUM_RETRIES    10U
 
+// ARCH_BITS (32 or 64) comes from arch.mk by way of the Makefile.
+#define TO_STRING_(x)  #x
+#define TO_STRING(x)   TO_STRING_(x)
+
 // DAP access control register
 #define DEBUG_ROM_BASE 0xFF800000
 #define DAP_BASE       0xFF820000
@@ -78,6 +82,7 @@ static void bootloader_init()
   StatusCode status;
   uart_init(&uart_config);
   uart_print("\r\n\n-------------------Bootloader start, initializing components-------------------\r\n");
+  uart_print("architecture: " TO_STRING(ARCH_BITS) "-bit\r\n");
   uart_print("uart initialized\r\n");
 
 #ifdef RTOS_TELEMETRY
@@ -136,6 +141,11 @@ static void bootloader_init()
                                          wdt_meta.wdt_reset_count, wdt_meta.wdt_reset_tolerance,
                                          (uint8_t)wdt_meta.wdt_reset_policy, (uint8_t)wdt_meta.wdt_reset_reason);
 #endif
+
+  if (wdt_meta.wdt_reset_reason == (uint32_t)WATCHDOG_RESET_REASON_DFU_REQUEST) {
+    wdt_meta.wdt_reset_reason = (uint32_t)WATCHDOG_RESET_REASON_NONE;
+    boot_flags.dfu_requested = DFU_REQUEST;
+  }
 
   // Revalidate the active slot on a cold boot; a rollback below also forces it.
   bool revalidate = (boot_flags.reset_reason == RESET_REASON_COLD);
@@ -200,7 +210,8 @@ static void bootloader_init()
 
   uint32_t active_sector = APP_SLOT_TO_SECTOR(wdt_meta.active_app_slot);
   if (revalidate) {
-    boot_flags.fw_crc_ok = (boot_validate_app(active_sector) == E_OK) ? 1U : 0U;
+    boot_flags.fw_crc_ok = ((boot_validate_app(active_sector) == E_OK)
+                            && boot_app_has_marker(active_sector)) ? 1U : 0U;
     uart_printf("boot: validated active slot %s -> %s\r\n",
                 APP_SLOT_LETTER(wdt_meta.active_app_slot),
                 boot_flags.fw_crc_ok ? "OK" : "INVALID");
@@ -247,6 +258,7 @@ static StatusCode bootloader_execute()
   // On success dfu_receive() read-back-validated the new image and flipped the
   // active slot to it (now on trial), so just boot whatever slot is active.
   if (did_dfu) {
+    boot_flags.dfu_requested = 0U;   // or the next warm reset would enter DFU again
     wdt_meta.wdt_reset_count = 0U;
     STATUS_OK_OR_WARN(wdt_meta_write());
   }

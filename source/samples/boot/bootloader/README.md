@@ -18,7 +18,8 @@ Loads at `0x8000` (RPi AArch32 firmware entry point). Validates the application 
 make SAMPLE=boot/bootloader
 ```
 
-Output: `build/boot/bootloader/bootloader.elf / .img / .hex`
+Output: `build/boot/bootloader/bootloader32.elf / .img / .hex`. With `ARCH=arm64`:
+`build/arm64/boot/bootloader/bootloader64.*`.
 
 ## DFU trigger
 

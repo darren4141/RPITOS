@@ -1,10 +1,11 @@
 # arch/arm64
 
-64-bit (AArch64) version of the files in `arch/arm32`. Runs the RTOS samples;
-the boot images are 32-bit only.
+64-bit (AArch64) version of the files in `arch/arm32`. Runs every sample,
+including the boot images. On a real CM4, `bootstrap`, `bootloader`, `preemption` and
+`full_demo` have run, including an app update over UART.
 
 ```bash
-make ARCH=arm64                            # every RTOS sample, into build/arm64/
+make ARCH=arm64                            # every sample, into build/arm64/
 make ARCH=arm64 SAMPLE=rtos/preemption     # one sample
 ```
 
@@ -12,17 +13,69 @@ make ARCH=arm64 SAMPLE=rtos/preemption     # one sample
 |---|---|
 | `arch.h` | Same CPU functions as arm32, plus the 64-bit task frame |
 | `arch.mk` | Compiler, flags, output folder and which samples are supported |
-| `startup.s` | Startup, vector table, IRQ handler and context switch, core parking, `memcpy`/`memset` |
-| `app.ld` | One linker script for every app |
-| `memory_map.h` | Shared addresses for this architecture |
+| `common.s` | Included by every startup file: EL2 exit, fault handlers, `memcpy`/`memset` |
+| `startup.s` | Startup for RTOS apps: vector table, IRQ handler and context switch, core parking |
+| `bootstrap_startup.s`, `bootloader_startup.s` | Startup for the boot images (`wiper` reuses the bootloader's) |
+| `app.ld` | Linker script for every app, and for `bootstrap` and `wiper` |
+| `bootloader.ld` | Linker script for the bootloader |
+| `memory_map.h` | Shared addresses, app marker and bootloader slot for this architecture |
 | `reset.c` | The `reset` component (`source/drivers/reset/`): restarts the board (see below) |
 
-## Running on a CM4
+## Boot chain
 
-Copy the sample's `.img` to the boot partition as `kernel8.img` and set
-`arm_64bit=1` in `config.txt`. The firmware loads it at 0x80000 and starts it
-directly: there is no bootloader, so no DFU, A/B slots or trial boots. Where a
-32-bit app would jump to the bootloader for DFU, `reset.c` restarts the board.
+Same stages as 32-bit, at different addresses:
+
+| Image | RAM | Stored in |
+|---|---|---|
+| `bootstrap` | 0x80000 | boot partition |
+| `bootloader` | 0x10000, below 0x7F000 | eMMC bootloader slot +512 (32-bit uses +0) |
+| app | 0x80000, over the finished bootstrap | eMMC app slot A or B |
+
+- An app's `.img` works both through the bootloader and copied to the boot
+  partition, since both load it at 0x80000.
+- Loading over the bootstrap means the CPU could still hold its instructions, so
+  `boot_jump_to_app()` clears the instruction cache first.
+- The app slots and metadata are shared with 32-bit. Each app carries a marker at
+  offset 0x20 (`DFU_APP_MAGIC`), and a bootloader neither accepts nor starts an app
+  with the other architecture's marker. `--self-update` has no such check: send
+  the bootloader from `build/arm64/`.
+- The boot images leave cores 1-3 in the firmware's spin loop for the app.
+- For DFU from a running app, `enter_bootloader()` records the request in the eMMC
+  metadata (`wdt_reset_reason`) and resets the board. 32-bit jumps instead; see
+  `source/drivers/reset/docs.md` for the comparison.
+
+## Installing on a CM4
+
+This needs the boot partition mounted twice; after that, apps go over UART.
+
+1. Copy `bootstrap64.img` and `bootloader64.img` from their folders in
+   `build/arm64/boot/` to the boot partition. In `config.txt` set:
+
+   ```
+   arm_64bit=1
+   kernel=bootloader64.img
+   ```
+
+2. Boot. The bootloader finds no 64-bit app and waits for DFU. Have it write
+   itself to its eMMC slot:
+
+   ```bash
+   python scripts/dfu_flash.py COM3 build/arm64/boot/bootloader/bootloader64.img --self-update
+   ```
+
+3. Mount again and set `kernel=bootstrap64.img`, so later `--self-update`s take
+   effect.
+
+4. Flash apps as usual: `python scripts/dfu_flash.py COM3 build/arm64/rtos/<name>/<name>.img`
+
+To go back to 32-bit, set `arm_64bit=0` and `kernel=bootstrap32.img`; the 32-bit
+bootloader is still in its own slot. To run one app without the bootloader, copy
+its `.img` over and point `kernel` at it.
+
+Don't rely on `kernel_address`: the CM4's firmware ignored `0x10000` and loaded the
+image at 0x80000. Code still ran, but it cleared the wrong `.bss`, so the eMMC driver
+saw garbage in its "initialised" flag and hung. The boot images' startup therefore
+checks where it is running and copies the image to its linked address if needed.
 
 ## Startup
 
@@ -66,6 +119,8 @@ CM4's UART, GIC, timers and all four cores. Its limits:
 
 - It resets as soon as the watchdog is armed, so samples calling
   `watchdog_init()` restart in a loop. Remove the `PM_RSTC` write there to test.
+  This includes DFU and trial boots.
 - I2C3 and UART5 are missing; touching I2C3 is a data abort.
-- With no eMMC attached, `emmc: int error` lines are expected.
+- With no eMMC attached, `emmc: int error` lines are expected, and `bootstrap`
+  stops there.
 - It does not model caches, so it cannot show cache or DMA coherency bugs.

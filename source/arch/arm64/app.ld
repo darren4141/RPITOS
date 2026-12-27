@@ -1,4 +1,5 @@
-/* Linker script shared by every 64-bit app. */
+/* Linker script shared by every 64-bit app, and by bootstrap and wiper, which
+   the firmware loads at the same address. */
 ENTRY(_start)
 
 SECTIONS {

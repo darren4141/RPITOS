@@ -16,7 +16,7 @@ The header is placed at offset 0 of the output and zero-padded to one full
 Usage examples:
 
   # Bootloader image — write to eMMC sector 1064960 (partition 2 start)
-  python make_fw_image.py bootloader.img --target bootloader -o bootloader_with_header.bin
+  python make_fw_image.py bootloader32.img --target bootloader -o bootloader_with_header.bin
   dd if=bootloader_with_header.bin of=/dev/sdX bs=512 seek=1064960
 
   # App image (slot A) — write to eMMC sector 1067008
@@ -42,6 +42,7 @@ _HEADER_SIZE = struct.calcsize(_HEADER_FMT)   # 12 bytes
 _EMMC_FW_BASE = 1064960   # partition-2 start LBA (see `fdisk -lu`); == EMMC_FW_BASE
 _EMMC_SECTOR = {
     "bootloader": _EMMC_FW_BASE + 0,       # 1064960
+    "bootloader64": _EMMC_FW_BASE + 512,   # 1065472  (64-bit bootloader)
     "app":        _EMMC_FW_BASE + 2048,    # 1067008  (slot A, default)
     "app_a":      _EMMC_FW_BASE + 2048,    # 1067008
     "app_b":      _EMMC_FW_BASE + 18432,   # 1083392
@@ -71,8 +72,8 @@ def main() -> None:
         description="Prepend a StartPacket header sector to a firmware binary."
     )
     parser.add_argument("input",
-                        help="Raw firmware binary produced by the build (e.g. bootloader.img)")
-    parser.add_argument("--target", choices=["bootloader", "app", "app_a", "app_b"],
+                        help="Raw firmware binary produced by the build (e.g. bootloader32.img)")
+    parser.add_argument("--target", choices=["bootloader", "bootloader64", "app", "app_a", "app_b"],
                         default="bootloader",
                         help="Target slot — controls the dd seek offset shown in output "
                              "(default: bootloader). 'app' == 'app_a'.")

@@ -3,6 +3,7 @@
 
 #include <stdint.h>
 
+#include "memory_map.h"
 #include "status.h"
 
 #define SECTOR_SIZE                   512
@@ -11,8 +12,8 @@
 // eMMC sector layout — see docs.md for the full partition/slot map.
 #define EMMC_FW_BASE                  1064960U                // partition-2 start LBA
 
-#define EMMC_SECTOR_BOOTLOADER        (EMMC_FW_BASE + 0U)     // header; binary at +1
-#define EMMC_SECTOR_BOOTLOADER_B      (EMMC_FW_BASE + 512U)   // reserved — future A/B
+// header; binary at +1. 32-bit bootloader at offset 0, 64-bit at 512.
+#define EMMC_SECTOR_BOOTLOADER        (EMMC_FW_BASE + EMMC_BOOTLOADER_SLOT_OFFSET)
 #define EMMC_SECTOR_METADATA          (EMMC_FW_BASE + 1024U)
 #define EMMC_SECTOR_APP_A             (EMMC_FW_BASE + 2048U)  // header; binary at +1
 #define EMMC_SECTOR_APP_B             (EMMC_FW_BASE + 18432U) // header; binary at +1
@@ -25,7 +26,6 @@
 
 // sizes (in sectors)
 #define EMMC_SECTOR_SIZE_BOOTLOADER   512    // 256 KB per bootloader slot
-#define EMMC_SECTOR_SIZE_BOOTLOADER_B 512
 #define EMMC_SECTOR_SIZE_APP          16384  // 8 MB per app slot
 #define EMMC_SECTOR_SIZE_METADATA     1      // 512 bytes, one sector
 

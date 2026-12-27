@@ -26,8 +26,8 @@ parsed byte-at-a-time by `dfu_packet_receive()`'s state machine
 3. Read the just-written slot back from eMMC and validate it (`boot_validate_app`)
    — the in-flight CRC only proves the UART transfer was intact, not that the
    bytes actually landed correctly on eMMC.
-4. Verify the image carries the `DFU_APP_MAGIC` marker at
-   `DFU_APP_MARKER_OFFSET`, proving it was linked with the standard rpitos
+4. Verify the image carries this architecture's `DFU_APP_MAGIC` marker
+   (`memory_map.h`) at `DFU_APP_MARKER_OFFSET`, proving it was linked with the standard rpitos
    startup (and therefore has DFU-trigger support) — read back from eMMC,
    not trusted from the stream.
 5. Flip `wdt_meta.active_app_slot` to the new slot, mark it on-trial

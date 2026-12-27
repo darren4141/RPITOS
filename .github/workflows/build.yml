@@ -32,7 +32,7 @@ jobs:
       - name: Build every sample
         run: make -k -j"$(nproc)" --output-sync=target
 
-      - name: Build every RTOS sample for 64-bit
+      - name: Build every sample for 64-bit
         if: ${{ !cancelled() }}
         run: make ARCH=arm64 -k -j"$(nproc)" --output-sync=target
 

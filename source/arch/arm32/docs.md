@@ -6,9 +6,10 @@ All 32-bit ARM code lives here; C elsewhere in `source/` contains no assembly.
 |---|---|
 | `arch.h` | Inline functions for interrupt masking, barriers, core ID, timer, CRC32, and a new task's first stack frame |
 | `arch.mk` | Toolchain prefix and CPU flags |
-| `app.ld` | Linker script for every RTOS app; the boot images have their own |
+| `app.ld` | Linker script for every RTOS app |
+| `bootstrap.ld`, `bootloader.ld`, `wiper.ld` | Linker scripts for the boot images |
 | `reset.c` | The `reset` component (`source/drivers/reset/`): jumps back to the bootloader |
-| `memory_map.h` | Addresses shared by the bootstrap, bootloader and apps |
+| `memory_map.h` | Addresses, app marker and bootloader slot shared by the bootstrap, bootloader and apps |
 | `vectors.s` | Exception vector table, included by every startup file |
 | `startup.s` | Startup for RTOS apps: reset, stacks, IRQ handler, companion-core park protocol |
 | `bootstrap_startup.s`, `bootloader_startup.s` | Startup for the boot images (`wiper` reuses the bootloader's) |
@@ -60,7 +61,8 @@ word, `0x44465521` (`'D' 'F' 'U' '!'`). It proves the image was built with
 the standard rpitos startup, so the bootloader's `dfu_receive` will accept
 it as a valid app to flash. It's reached only as data — the reset vector
 branches straight over it to `_reset_handler` — and must stay in sync with
-`DFU_APP_MAGIC` in `source/boot/dfu_receive/dfu_receive.h`.
+`DFU_APP_MAGIC` in `memory_map.h`. 64-bit apps carry a different value, so
+each bootloader refuses the other architecture's apps.
 
 ## Secondary cores park immediately
 
