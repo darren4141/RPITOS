@@ -20,6 +20,7 @@ Exit terminal: Ctrl+C
 """
 
 import argparse
+import codecs
 import queue
 import struct
 import sys
@@ -64,6 +65,21 @@ TRIGGER_KEY = bytes([0xDF, 0x00, 0xDF, 0x00])
 MAX_CHUNK = 256  # MAX_DATA_SIZE_BYTES from dfu.h
 
 
+_rx_decoder = codecs.getincrementaldecoder("utf-8")("replace")
+
+
+def echo(data: bytes) -> None:
+    """
+    Print bytes from the target. A board reset puts garbage on the line, and
+    writing part of a UTF-8 character to the Windows console hangs Python, so
+    only pass on whole characters.
+    """
+    text = _rx_decoder.decode(data)
+    if text:
+        sys.stdout.buffer.write(text.encode("utf-8"))
+        sys.stdout.buffer.flush()
+
+
 # ---------------------------------------------------------------------------
 # RX router — prints all target output while the DFU protocol runs
 # ---------------------------------------------------------------------------
@@ -96,8 +112,7 @@ class _RxRouter:
                         if self._active.is_set() and b in (ACK, NACK):
                             self._proto_q.put(b)
                         else:
-                            sys.stdout.buffer.write(bytes([b]))
-                            sys.stdout.buffer.flush()
+                            echo(bytes([b]))
                 else:
                     time.sleep(0.001)
             except (serial.SerialException, OSError):
@@ -120,6 +135,7 @@ class _RxRouter:
 
     def stop(self) -> None:
         self._stop.set()
+        self._thread.join(timeout=1)   # still printing at exit would crash the interpreter
 
 
 # ---------------------------------------------------------------------------
@@ -141,8 +157,7 @@ def run_terminal(ser: "serial.Serial") -> None:
                 n = ser.in_waiting
                 if n:
                     data = ser.read(n)
-                    sys.stdout.buffer.write(data)
-                    sys.stdout.buffer.flush()
+                    echo(data)
                 else:
                     time.sleep(0.001)
             except (serial.SerialException, OSError):
@@ -222,7 +237,7 @@ def build_packet(cmd: int, data: bytes) -> bytes:
 
 def wait_for_dfu_ready(ser: "serial.Serial", router: "_RxRouter",
                         interval_s: float = 0.1,
-                        overall_timeout_s: float = 10.0) -> bool:
+                        overall_timeout_s: float = 20.0) -> bool:
     """
     Repeatedly sends the raw trigger key until a single ACK byte comes back.
     All non-ACK bytes from the target are printed to stdout by the router.
