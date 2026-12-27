@@ -74,6 +74,12 @@ static inline void arch_sev(void)
   __asm__ volatile ("sev");
 }
 
+/** @brief Sleep until an interrupt is pending. */
+static inline void arch_wait_for_interrupt(void)
+{
+  __asm__ volatile ("dsb sy; wfi" ::: "memory");
+}
+
 static inline void arch_nop(void)
 {
   __asm__ volatile ("nop");

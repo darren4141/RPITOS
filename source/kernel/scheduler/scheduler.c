@@ -46,7 +46,9 @@ __attribute__((weak)) StatusCode dfu_trigger_task_start(void)
 static void idle_task_func(void *params)
 {
   (void)params;
-  while (1) {}
+  while (1) {
+    arch_wait_for_interrupt();
+  }
 }
 
 void scheduler_lock(uint32_t core_id)
