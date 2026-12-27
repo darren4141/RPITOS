@@ -99,7 +99,29 @@ _undef_handler:
     bl   uart_fault_report
 _undef_hang$:       b _undef_hang$
 
-_svc_handler:       b _svc_handler
+@ Save this task's SP, pick a task on the IRQ stack, and load its SP.
+@ r5 = core id, callee-saved across the call.
+.macro switch_task
+    ldr  r0, =p_task_control_block
+    ldr  r1, [r0, r5, lsl #2]    @ p_task_control_block[core_id]
+    str  sp, [r1, #0]
+    cps  #0x12
+    bl   scheduler_switch_context
+    cps  #0x13
+    ldr  r0, =p_task_control_block
+    ldr  r1, [r0, r5, lsl #2]
+    ldr  sp, [r1, #0]
+.endm
+
+@ arch_yield(). Entered in SVC mode on the task's own stack, IRQs masked. Builds
+@ the same frame as _irq_handler; lr_svc is the resume address, so no adjustment.
+_svc_handler:
+    srsdb sp!, #0x13
+    push {r0-r12, lr}
+    mrc  p15, 0, r5, c0, c0, 5   @ MPIDR
+    and  r5, r5, #0x3            @ this core's id
+    switch_task
+    b    irq_done$
 
 _prefetch_handler:
     mov  r0, #1
@@ -137,7 +159,7 @@ _irq_handler:
     @ via GICC_IAR (see docs.md / gic/docs.md).
     mrc  p15, 0, r5, c0, c0, 5   @ MPIDR
     and  r5, r5, #0x3            @ this core's id — kept in r5 (callee-saved) for
-                                 @ mailbox_park_request$ below; cntx_switch$ recomputes its own copy
+                                 @ mailbox_park_request$ and switch_task
     ldr  r0, =0xFF800060          @ ARM_LOCAL_BASE + Core0 IRQ Source
     ldr  r1, [r0, r5, lsl #2]     @ this core's IRQ Source register
     tst  r1, #0x10                 @ LOCAL_IRQ_MAILBOX0 (bit 4)
@@ -163,32 +185,18 @@ _irq_handler:
     cps  #0x12                   @ IRQ mode — run the C handler on the IRQ stack
     mov  r0, r2                  @ r0 = intid (r0-r7 not banked, survives the cps)
     bl   irq_dispatch
+    bl   scheduler_switch_needed @ did the handler wake a more important task?
     cps  #0x13                   @ back to SVC mode
-    b    irq_eoi$
+    cmp  r0, #0
+    beq  irq_eoi$
+    b    do_switch$
 
 cntx_switch$:
-    @ p_task_control_block is one slot per core — index by MPIDR & 3, keep the
-    @ core id in r5 (callee-saved) across the two bl calls below (see docs.md).
-    mrc  p15, 0, r5, c0, c0, 5   @ MPIDR
-    and  r5, r5, #0x3            @ this core's id
-
-    ldr  r0, =p_task_control_block
-    add  r0, r0, r5, lsl #2      @ &p_task_control_block[core_id]
-    ldr  r1, [r0]
-    str sp, [r1, #0]    @ Save task A's SP
-
-
-    @ Use IRQ stack for C handlers (keeps task's SVC stack clean)
-    cps  #0x12                   @ switch to IRQ mode
-    bl timer_tick_handler
-    bl scheduler_switch_context
-
+    cps  #0x12                   @ C handlers run on the IRQ stack
+    bl   timer_tick_handler
     cps  #0x13                   @ back to SVC mode
-    ldr  r0, =p_task_control_block
-    add  r0, r0, r5, lsl #2      @ &p_task_control_block[core_id] — recomputed;
-                                 @ r0 is scratch and may have changed above
-    ldr  r1, [r0]
-    ldr sp, [r1, #0]    @ Load task B's SP
+do_switch$:
+    switch_task
 
 irq_eoi$:
     @ Signal end of interrupt — write full IAR value to GICC_EOIR

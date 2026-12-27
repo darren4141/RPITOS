@@ -2,6 +2,7 @@
 
 #include <stddef.h>
 
+#include "arch.h"
 #include "interrupts.h"
 #include "scheduler.h"
 #include "telemetry.h"
@@ -106,7 +107,7 @@ StatusCode semaphore_take(Semaphore *smph, int64_t timeout_ms)
     spinlock_release(&smph->lock);
     exit_critical(cpsr);
 
-    while (cur_tcb->current_state == TASK_STATE_BLOCKED) {}
+    arch_yield();
 
     uint32_t cpsr2 = enter_critical();
     spinlock_acquire(&smph->lock);
@@ -166,6 +167,7 @@ StatusCode semaphore_give(Semaphore *smph)
 
   spinlock_release(&smph->lock);
   exit_critical(cpsr);
+  scheduler_yield_if_needed();
 
   return E_OK;
 }

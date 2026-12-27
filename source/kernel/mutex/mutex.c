@@ -2,6 +2,7 @@
 
 #include <stddef.h>
 
+#include "arch.h"
 #include "interrupts.h"
 #include "scheduler.h"
 #include "telemetry.h"
@@ -123,7 +124,7 @@ StatusCode mutex_lock(Mutex *mtx, int64_t timeout_ms)
   spinlock_release(&mtx->lock);
   exit_critical(cpsr);
 
-  while (cur_tcb->current_state == TASK_STATE_BLOCKED) {}
+  arch_yield();
 
   uint32_t cpsr2 = enter_critical();
   spinlock_acquire(&mtx->lock);
@@ -242,4 +243,5 @@ void mutex_unlock(Mutex *mtx)
 
   spinlock_release(&mtx->lock);
   exit_critical(cpsr);
+  scheduler_yield_if_needed();
 }

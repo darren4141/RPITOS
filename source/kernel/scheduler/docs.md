@@ -47,6 +47,29 @@ them against each other — see `spinlock/docs.md`.
 Never hold `scheduler_lock()` across a blocking wait (a spin-on-task-state
 loop) — acquire/release around each short list-touching step instead.
 
+## When a switch happens
+
+- **Tick:** ends the running task's turn, so equal-priority tasks rotate.
+- **Block:** `block_until()`, `semaphore_take()` and `mutex_lock()` mark the
+  task blocked, then call `arch_yield()` (`svc #0`) to switch at once.
+- **Wake:** `semaphore_give()` and `mutex_unlock()` call
+  `scheduler_yield_if_needed()`, which switches if a more important task on this
+  core is now ready.
+- **Device interrupt:** `_irq_handler` checks `scheduler_switch_needed()` after
+  the handler, so a task woken by an interrupt runs as soon as it ends.
+
+Only a tick counts as a tick. The other switches don't advance the tick count,
+the round-robin order, or the telemetry tick stream, because the host counts
+each `PKT_TICK_STATE` as one tick of run time.
+
+A yield is harmless if the task was already woken before the `svc` runs: the
+scheduler just picks among the ready tasks as usual.
+
+Two wake-ups still wait for the next tick: a task on *another* core, and a wake
+made by a task that has IRQs masked.
+
+The idle task sleeps in `wfi` until an interrupt arrives.
+
 ## Stack watermark check
 
 `scheduler_switch_context()` checks `stack_base[0] == TASK_WATERMARK` for
@@ -58,8 +81,8 @@ state.
 ## IRQ enable timing
 
 Don't `cpsie i` between task creation and `scheduler_start()`.
-`p_task_control_block[core_id]` (read unconditionally by `cntx_switch$` in
-`source/arch/arm32/startup.s` on every IRQ) is only ever set inside
+`p_task_control_block[core_id]` (read unconditionally by `switch_task` in
+`startup.s` on every tick) is only ever set inside
 `scheduler_switch_context()`, itself only reachable via `scheduler_start()`.
 An IRQ landing before that dereferences NULL and data-aborts. No explicit
 enable is needed: `task_init_stack()` sets IRQs enabled in every task's saved
@@ -77,7 +100,7 @@ stack pointer in the task's TCB, and the core would then loop in
 - Idle never goes through `task_create()`, so `scheduler_init()` sends its
   one-shot `PKT_TASK_CREATED` report directly, inline.
 - `scheduler_switch_context()` reports the newly-running task/state into that
-  core's telemetry tick-ring on every switch.
+  core's telemetry tick-ring on every tick.
 - `block_until()` and `timer_tick_handler()`'s timeout path report
   block/unblock transitions.
 

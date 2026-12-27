@@ -52,7 +52,7 @@ its own explicit `enter_critical()` — see `task/docs.md`.
 ## Per-core tick-state rings
 
 One fixed-depth ring + one `Spinlock` per core (`TELEMETRY_TICK_RING_DEPTH =
-8`). Producer: that core's own `scheduler_switch_context()`, via
+8`). Producer: that core's own `scheduler_switch_context()`, on ticks only, via
 `telemetry_report_tick_state()` — cheap by design (lock, copy ~5 bytes,
 unlock, never touches the UART). Consumer: `telemetry_drain_tick_rings()`,
 called from `telemetry_publisher_task`'s loop. On a full ring the producer

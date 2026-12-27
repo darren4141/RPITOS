@@ -64,6 +64,18 @@ StatusCode scheduler_remove_from_ready_list(TaskControlBlock **tcb);
 void scheduler_switch_context();
 
 /**
+ * @brief Return nonzero if a ready task on the calling core outranks the running one.
+ * @note Called from _irq_handler after a device interrupt, as well as from C.
+ */
+uint32_t scheduler_switch_needed(void);
+
+/**
+ * @brief Switch right away if scheduler_switch_needed(). Call after waking a task, with no locks held.
+ * @note Does nothing with IRQs masked; the end of the interrupt or the next tick switches instead.
+ */
+void scheduler_yield_if_needed(void);
+
+/**
  * @brief Block the calling task for the given number of ticks, on its own core's tick source.
  */
 void task_delay_ms(uint64_t ticks);

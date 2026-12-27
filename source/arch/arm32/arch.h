@@ -5,6 +5,7 @@
 // architecture provides the same functions in its own arch.h, and the build
 // picks one folder. See docs.md.
 
+#include <stdbool.h>
 #include <stdint.h>
 
 /** One stack slot; task stack depths are counted in these. */
@@ -39,10 +40,23 @@ static inline void arch_irq_disable(void)
   __asm__ volatile ("cpsid i" ::: "memory");
 }
 
+static inline bool arch_irq_enabled(void)
+{
+  uint32_t cpsr;
+  __asm__ volatile ("mrs %0, cpsr" : "=r" (cpsr));
+  return (cpsr & (1U << 7)) == 0U;
+}
+
 /** @brief Mask IRQs and FIQs — for handing the core over to another image. */
 static inline void arch_irq_fiq_disable(void)
 {
   __asm__ volatile ("cpsid if" ::: "memory");
+}
+
+/** @brief Save the calling task and run whichever task the scheduler picks. */
+static inline void arch_yield(void)
+{
+  __asm__ volatile ("svc #0" ::: "lr", "cc", "memory");   // svc overwrites lr
 }
 
 // ── Barriers and hints ────────────────────────────────────────────────────────

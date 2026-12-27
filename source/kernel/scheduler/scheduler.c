@@ -1,5 +1,6 @@
 #include "scheduler.h"
 
+#include <stdbool.h>
 #include <stddef.h>
 
 #include "arch.h"
@@ -20,6 +21,7 @@ typedef struct {
   volatile uint32_t *s_clk_freq;
   volatile uint64_t *s_tick_count;
   uint32_t hz;
+  bool quantum_ended;     // set by the tick, cleared by the switch that follows it
   Spinlock lock;
   TaskControlBlock idle_tcb;
   StackType_t idle_stack[IDLE_STACK_DEPTH];
@@ -75,6 +77,7 @@ StatusCode scheduler_init(uint32_t core_id, volatile uint32_t *p_clk_freq, uint3
   core->s_tick_count = p_tick_count;
   core->hz = new_hz;
   *core->s_tick_count = 0;
+  core->quantum_ended = true;
 
   for (int i = 0; i < NUM_TASK_PRIORITIES; i++) {
     core->ready_list[i].head = NULL;
@@ -238,13 +241,16 @@ void scheduler_switch_context(void)
 
   scheduler_lock(core_id);
 
-  // If the current task used its quantum (not blocked), mark READY and advance
-  // the round-robin index so the next task at the same priority runs next tick.
+  bool is_tick = core->quantum_ended;
+  core->quantum_ended = false;
+
+  // Still able to run: mark READY. Only a tick ends its turn; a task preempted
+  // between ticks stays at the front of its priority level.
   if ((current != NULL) && (current->current_state == TASK_STATE_RUNNING)) {
     if (current->priority < NUM_TASK_PRIORITIES) {
       current->current_state = TASK_STATE_READY;
       List *list = &core->ready_list[current->priority];
-      if (list->index != NULL) {
+      if (is_tick && (list->index == &current->state_list_item)) {
         list->index = (list->index->next != NULL) ? list->index->next : list->head;
       }
     }
@@ -257,7 +263,9 @@ void scheduler_switch_context(void)
       current->current_state = TASK_STATE_RUNNING;
       p_task_control_block[core_id] = current;
 #ifdef RTOS_TELEMETRY
-      telemetry_report_tick_state(core_id, current->task_id, (uint8_t)current->current_state);
+      if (is_tick) {   // the host counts each report as one tick of run time
+        telemetry_report_tick_state(core_id, current->task_id, (uint8_t)current->current_state);
+      }
 #endif
       scheduler_unlock(core_id);
       return;
@@ -266,6 +274,29 @@ void scheduler_switch_context(void)
 
   p_task_control_block[core_id] = NULL;
   scheduler_unlock(core_id);
+}
+
+uint32_t scheduler_switch_needed(void)
+{
+  uint32_t core_id = companion_core_id();
+  const TaskControlBlock *current = p_task_control_block[core_id];
+
+  if (current == NULL) {
+    return 0U;   // scheduler not started
+  }
+  for (int i = NUM_TASK_PRIORITIES - 1; i > (int)current->priority; i--) {
+    if (g_cores[core_id].ready_list[i].num_items > 0) {
+      return 1U;
+    }
+  }
+  return 0U;
+}
+
+void scheduler_yield_if_needed(void)
+{
+  if (arch_irq_enabled() && (scheduler_switch_needed() != 0U)) {
+    arch_yield();
+  }
 }
 
 // Start the calling core's scheduler by performing a context switch and starting its first task
@@ -426,7 +457,6 @@ void scheduler_change_task_priority(TaskControlBlock *tcb, TaskPriorityLevel new
 static void block_until(uint64_t wakeup_time)
 {
   uint32_t core_id = companion_core_id();
-  volatile TaskControlBlock *my_tcb = p_task_control_block[core_id];
 
   uint32_t cpsr = enter_critical();
   scheduler_lock(core_id);
@@ -441,7 +471,7 @@ static void block_until(uint64_t wakeup_time)
   scheduler_unlock(core_id);
   exit_critical(cpsr);
 
-  while (my_tcb->current_state == TASK_STATE_BLOCKED) {}
+  arch_yield();
 }
 
 void task_delay_ms(uint64_t ticks)
@@ -473,6 +503,7 @@ void __attribute__((noinline)) timer_tick_handler(void)
   arch_timer_set_compare(cntpct + (*core->s_clk_freq / core->hz));
 
   (*core->s_tick_count)++;
+  core->quantum_ended = true;
 
   scheduler_lock(core_id);
   while (core->blocked_task_list.head != NULL && *core->s_tick_count >= core->blocked_task_list.head->owner->wakeup_time) {
