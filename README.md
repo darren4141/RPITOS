@@ -38,7 +38,7 @@ Rust telemetry GUI for watching it all run live.
 Raspberry Pi CM4 (BCM2711, Cortex-A72) running in AArch32 mode. Boot image: `kernel7l.img`.
 `config.txt` must set `arm_64bit=0`.
 
-The RTOS samples also build for 64-bit (AArch64), tested only in QEMU so far; see
+Every sample also builds for 64-bit (AArch64), tested only in QEMU so far; see
 [source/arch/arm64/docs.md](source/arch/arm64/docs.md).
 
 ## Build
@@ -47,7 +47,7 @@ The RTOS samples also build for 64-bit (AArch64), tested only in QEMU so far; se
 make                          # build every sample in samples.json (3 boot images + 8 RTOS samples)
 make SAMPLE=rtos/full_demo    # build one sample -> build/rtos/full_demo/{*.elf,.img,.hex,.list,.map}
 make SAMPLE=boot/bootloader   # build the bootloader image
-make ARCH=arm64               # build the RTOS samples for 64-bit -> build/arm64/
+make ARCH=arm64               # build every sample for 64-bit -> build/arm64/
 make clean                    # rm -rf build/
 ```
 

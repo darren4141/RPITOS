@@ -26,11 +26,12 @@ typedef enum {
 } WatchdogResetPolicy;
 
 /**
- * @brief Why the watchdog reset policy was triggered. Stored in boot_flags for future diagnostics; not yet written by the bootloader.
+ * @brief Why the board was reset. Only DFU_REQUEST is used so far.
  */
 typedef enum {
   WATCHDOG_RESET_REASON_NONE           = 0,
   WATCHDOG_RESET_REASON_COUNT_EXCEEDED = 1,
+  WATCHDOG_RESET_REASON_DFU_REQUEST    = 2,  // app asked for DFU; set by the arm64 enter_bootloader()
 } WatchdogResetReason;
 
 // ── WDT persistent metadata (lives in eMMC EMMC_SECTOR_METADATA) ─────────────

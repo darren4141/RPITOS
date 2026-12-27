@@ -1,6 +1,6 @@
 # ─────────────────────────────────────────────────────────────────────────────
 # eMMC layout (verify with: sudo fdisk -lu /dev/sdf)
-#   sdf1  16384   – 1064959   512M  FAT32 boot  (start4.elf, config.txt, bootstrap.img)
+#   sdf1  16384   – 1064959   512M  FAT32 boot  (start4.elf, config.txt, bootstrap32.img)
 #   sdf2  1064960 – end       6.8G  raw firmware region (partition 2)
 #
 # ALL firmware lives at 1064960+ (partition 2), ABOVE the FAT boot partition, so
@@ -14,12 +14,12 @@
 # ── Boot partition (FAT) — copy files by name, do NOT dd firmware here ──
 sudo mount /dev/sdf1 /mnt/emmc
 sudo cp config.txt /mnt/emmc/
-sudo cp build/boot/bootstrap/bootstrap.img /mnt/emmc/bootstrap.img
+sudo cp build/boot/bootstrap/bootstrap32.img /mnt/emmc/bootstrap32.img
 # also: start4.elf  fixup4.dat  bcm2711-rpi-cm4.dtb   (from raspberrypi/firmware/boot)
 sudo umount /mnt/emmc && sync
 
 # ── Bootloader — header+binary to partition 2 start ──
-python tools/make_fw_image.py build/boot/bootloader/bootloader.img --target bootloader -o bootloader_with_header.bin
+python tools/make_fw_image.py build/boot/bootloader/bootloader32.img --target bootloader -o bootloader_with_header.bin
 sudo dd if=bootloader_with_header.bin of=/dev/sdf bs=512 seek=1064960 conv=notrunc,fsync status=progress
 
 # ── App image — slot A ──

@@ -163,8 +163,6 @@ static void emmc_probe_capabilities(void)
 {
   uint32_t cap0 = emmc_regs->CAPABILITIES0;
   s_adma2_supported = (cap0 & CAP0_ADMA2_SUPPORT) ? 1 : 0;
-  uart_printf("emmc: CAPABILITIES0=0x%08X ADMA2=%s\r\n",
-              cap0, s_adma2_supported ? "yes" : "no");
 
   static uint8_t ext_csd[SECTOR_SIZE] __attribute__((aligned(4)));
   if (emmc_read_ext_csd(ext_csd) == E_OK) {
@@ -173,20 +171,21 @@ static void emmc_probe_capabilities(void)
                   | ((uint32_t)ext_csd[EXT_CSD_SEC_COUNT + 1] << 8)
                   | ((uint32_t)ext_csd[EXT_CSD_SEC_COUNT + 2] << 16)
                   | ((uint32_t)ext_csd[EXT_CSD_SEC_COUNT + 3] << 24);
-    uart_printf("emmc: EXT_CSD rev=%u DEVICE_TYPE=0x%02X bus_width=%u hs_timing=%u\r\n",
-                ext_csd[EXT_CSD_REV], s_device_type,
-                ext_csd[EXT_CSD_BUS_WIDTH], ext_csd[EXT_CSD_HS_TIMING]);
-    uart_printf("emmc: supports%s%s%s%s%s | %u sectors (~%u MB)\r\n",
-                (s_device_type & DEVICE_TYPE_HS26) ? " HS26" : "",
-                (s_device_type & DEVICE_TYPE_HS52) ? " HS52" : "",
-                (s_device_type & DEVICE_TYPE_DDR52_18V) ? " DDR52" : "",
-                (s_device_type & DEVICE_TYPE_HS200_18V) ? " HS200" : "",
-                (s_device_type & DEVICE_TYPE_HS400_18V) ? " HS400" : "",
-                s_sec_count, s_sec_count / 2048u);
   }
   else {
     uart_print("emmc: EXT_CSD read failed\r\n");
   }
+}
+
+// Reads the mode from the controller, so it is also right when an earlier boot
+// stage did the setup.
+static void emmc_print_mode(void)
+{
+  uint32_t ctrl = emmc_regs->CONTROL0;
+  uart_printf("emmc: %s, %u-bit, %u MB%s\r\n",
+              (ctrl & CTRL0_HS_EN) ? "HS52 (50MHz)" : "legacy (25MHz)",
+              (ctrl & CTRL0_8BIT) ? 8U : ((ctrl & CTRL0_4BIT) ? 4U : 1U),
+              s_sec_count / 2048U, s_adma2_supported ? "" : ", no ADMA2");
 }
 
 // Verify the data bus by reading EXT_CSD back and checking SEC_COUNT matches the
@@ -210,17 +209,11 @@ static int emmc_bus_ok(void)
 // the last known-good setting on failure, so the boot path can never break.
 static void emmc_negotiate_speed(void)
 {
-  int hs = 0;
-  uint32_t width = 4;
-
   // High Speed: card HS_TIMING=1, host HS-enable, 50 MHz (200 MHz base / 2 / 2).
   if (s_device_type & DEVICE_TYPE_HS52) {
     if (emmc_send_command(CMD6_SWITCH, SWITCH_ARG(EXT_CSD_HS_TIMING, EXT_CSD_HS_TIMING_HS)) == E_OK) {
       emmc_regs->CONTROL0 |= CTRL0_HS_EN;
-      if (emmc_set_clock(50000000) == E_OK && emmc_bus_ok()) {
-        hs = 1;
-      }
-      else {
+      if (emmc_set_clock(50000000) != E_OK || !emmc_bus_ok()) {
         emmc_set_clock(25000000);
         emmc_regs->CONTROL0 &= ~CTRL0_HS_EN;
         emmc_send_command(CMD6_SWITCH, SWITCH_ARG(EXT_CSD_HS_TIMING, 0));
@@ -235,18 +228,12 @@ static void emmc_negotiate_speed(void)
   // 8-bit width: switch card + host, verify via EXT_CSD read-back.
   if (emmc_send_command(CMD6_SWITCH, SWITCH_ARG(EXT_CSD_BUS_WIDTH, EXT_CSD_BUS_WIDTH_8BIT)) == E_OK) {
     emmc_regs->CONTROL0 = (emmc_regs->CONTROL0 & ~CTRL0_4BIT) | CTRL0_8BIT;
-    if (emmc_bus_ok()) {
-      width = 8;
-    }
-    else {
+    if (!emmc_bus_ok()) {
       emmc_regs->CONTROL0 = (emmc_regs->CONTROL0 & ~CTRL0_8BIT) | CTRL0_4BIT;
       emmc_send_command(CMD6_SWITCH, SWITCH_ARG(EXT_CSD_BUS_WIDTH, EXT_CSD_BUS_WIDTH_4BIT));
       uart_print("emmc: 8-bit verify failed, reverted to 4-bit\r\n");
     }
   }
-
-  uart_printf("emmc: mode = %s, %u-bit\r\n",
-              hs ? "HS52 (50MHz)" : "legacy (25MHz)", width);
 }
 
 // ---------------------------------------------------------------------------
@@ -380,6 +367,7 @@ StatusCode emmc_init(void)
 
   if (emmc_already_running()) {
     emmc_probe_capabilities();
+    emmc_print_mode();
     s_emmc_initialized = 1;
     return E_OK;
   }
@@ -408,6 +396,7 @@ StatusCode emmc_init(void)
 
   emmc_probe_capabilities();   // reads EXT_CSD -> s_device_type, s_sec_count
   emmc_negotiate_speed();      // upgrade to HS52 + 8-bit where supported/verified
+  emmc_print_mode();
 
   s_emmc_initialized = 1;
   return E_OK;

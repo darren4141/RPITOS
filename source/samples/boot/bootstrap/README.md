@@ -21,7 +21,8 @@ at this stage — see [uart/docs.md](../../../drivers/uart/docs.md).
 make SAMPLE=boot/bootstrap
 ```
 
-Output: `build/boot/bootstrap/bootstrap.elf / .img / .hex`
+Output: `build/boot/bootstrap/bootstrap32.elf / .img / .hex`. With `ARCH=arm64`:
+`build/arm64/boot/bootstrap/bootstrap64.*`.
 
 ## Components used
 

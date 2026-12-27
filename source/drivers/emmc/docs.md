@@ -11,7 +11,8 @@ reads.
 LBA 0        - 16383     : MBR + alignment gap
 LBA 16384    - 1064959   : Partition 1 — FAT32 boot (512 MB). Holds
                             start4.elf, fixup4.dat, *.dtb, config.txt,
-                            bootstrap.img. GPU reads these BY NAME.
+                            bootstrap32.img, bootstrap64.img. GPU reads
+                            these BY NAME.
                             *** Never write raw sectors in this range. ***
 LBA 1064960  - end       : Partition 2 — repurposed as the raw firmware
                             region (was a leftover Linux partition).
@@ -20,8 +21,8 @@ LBA 1064960  - end       : Partition 2 — repurposed as the raw firmware
 Partition 2 layout (relative offsets from `EMMC_FW_BASE`):
 
 ```
-+0      (1064960) - +511    : Bootloader slot A  (header @ base, binary @ +1)
-+512    (1065472) - +1023   : Bootloader slot B  (reserved)
++0      (1064960) - +511    : 32-bit bootloader  (header @ base, binary @ +1)
++512    (1065472) - +1023   : 64-bit bootloader  (header @ base, binary @ +1)
 +1024   (1065984)          : Metadata           (active-slot + WDT state)
 +1025   (1065985) - +2047   : reserved          (metadata growth)
 +2048   (1067008) - +18431  : App slot A         (header @ base, binary @ +1)

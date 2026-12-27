@@ -7,3 +7,6 @@ SAMPLE_TELEMETRY_BOOT := 1
 
 # The *_MINIMAL flags also keep deps.mk from pulling in the RTOS.
 SAMPLE_EXTRA_CFLAGS := -march=armv8-a+crc -DUART_MINIMAL -DWATCHDOG_MINIMAL -DRTOS_TELEMETRY
+
+# Shown in the startup message.
+SAMPLE_BUILD_ID := 1

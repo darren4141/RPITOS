@@ -4,6 +4,7 @@
 #include "crc.h"
 #include "dfu_receive.h"
 #include "emmc.h"
+#include "memory_map.h"
 #include "uart.h"
 
 #define BOOTLOADER_LOAD_ADDR 0x10000U
@@ -46,7 +47,7 @@ void kmain(void)
 
   // Clear boot_flags magic so the bootloader treats this as a cold boot
   // and re-validates the (now-zeroed) app header.
-  uint32_t *bflags = (uint32_t *)0x88000U;
+  uint32_t *bflags = (uint32_t *)BOOT_FLAGS_START_ADDR;
   for (uint32_t i = 0; i < 64U; i++) bflags[i] = 0U;
   uart_print("wiper: boot_flags cleared\r\n");
 

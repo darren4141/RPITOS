@@ -1,65 +1,28 @@
 // Startup, exception vectors and context switch for 64-bit apps. See docs.md.
 
+.include "common.s"
+
 .equ GICC_BASE,       0xFF842000
 .equ LOCAL_IRQ_SRC,   0xFF800060      // ARM Local: core 0 IRQ source, 4 bytes per core
 .equ LOCAL_MBOX0_CLR, 0xFF8000C0      // ARM Local: core 0 mailbox 0 read/clear, 16 bytes per core
 .equ CORE_MAILBOX,    0x7F300         // KEEP IN SYNC with CORE_MAILBOX_ADDR in memory_map.h
 .equ SPIN_TABLE,      0xD8            // firmware armstub: core n waits on SPIN_TABLE + 8*n
 
-.equ BOOT_STACK_SHIFT, 13             // 8 KB per core — KEEP IN SYNC with app.ld
 .equ IRQ_STACK_SHIFT,  12             // 4 KB per core — KEEP IN SYNC with app.ld
 
 .equ TIMER_INTID,     30              // non-secure physical timer
 .equ FRAME_SIZE,      272             // x0-x30, elr, spsr, pad — KEEP IN SYNC with arch.h
 
-.macro core_id reg
-    mrs  \reg, mpidr_el1
-    and  \reg, \reg, #3
-.endm
-
-// Firmware enters at EL2. Set up EL1 with MMU and caches off, then continue
-// there with all interrupts masked. Clobbers x0.
-.macro enter_el1
-    ldr  x0, =0x30D00800              // SCTLR_EL1: reserved-one bits only
-    msr  sctlr_el1, x0
-    mov  x0, #(3 << 20)
-    msr  cpacr_el1, x0                // no FP/SIMD traps
-    isb
-
-    mrs  x0, CurrentEL
-    cmp  x0, #(2 << 2)
-    b.ne 1f                           // already at EL1
-
-    mrs  x0, midr_el1                 // what EL1 reads as MIDR/MPIDR comes from
-    msr  vpidr_el2, x0                // these, and their reset value is undefined
-    mrs  x0, mpidr_el1
-    msr  vmpidr_el2, x0
-
-    mrs  x0, cnthctl_el2
-    orr  x0, x0, #3                   // let EL1 use the physical timer and counter
-    msr  cnthctl_el2, x0
-    msr  cntvoff_el2, xzr
-    mov  x0, #0x33FF
-    msr  cptr_el2, x0                 // no FP/SIMD traps to EL2
-    msr  hstr_el2, xzr
-    mov  x0, #(1 << 31)               // EL1 is 64-bit, nothing routed to EL2
-    msr  hcr_el2, x0
-
-    mov  x0, #0x3C5                   // EL1h, DAIF masked
-    msr  spsr_el2, x0
-    adr  x0, 1f
-    msr  elr_el2, x0
-    eret
-1:
-    msr  daifset, #0xF
-    ldr  x0, =_vectors
-    msr  vbar_el1, x0
-    isb
-.endm
-
 .section .init
 .globl _start
 _start:
+    b    _reset
+    // Marks this as a 64-bit app; the bootloader refuses images without it.
+    // KEEP IN SYNC with DFU_APP_MAGIC in memory_map.h.
+    .balign 0x20
+    .word 0x34364644                  // 0x20: 'D' 'F' '6' '4'
+
+_reset:
     core_id x19
     cbnz x19, _secondary_hang         // firmware only starts core 0 here
 
@@ -126,11 +89,6 @@ _core_wait:
     b    _core_park
 
 // ── Exception vectors ────────────────────────────────────────────────────────
-.macro vector target
-    .balign 0x80
-    b    \target
-.endm
-
 .section .text
 .balign 0x800
 _vectors:
@@ -151,38 +109,6 @@ _vectors:
     vector _bad_exception
     vector _bad_exception
     .balign 0x80
-
-// Print PC, fault address, ESR and kind over UART, then hang.
-// Kinds 0-2 match arm32: 0 undefined, 1 instruction abort, 2 data abort,
-// 3 other synchronous, 4 unexpected vector.
-_sync_handler:
-    mrs  x3, esr_el1
-    lsr  x4, x3, #26                  // exception class
-    mov  w0, #0
-    cbz  x4, _fault
-    mov  w0, #1
-    and  x5, x4, #0x3E
-    cmp  x5, #0x20
-    b.eq _fault
-    mov  w0, #2
-    cmp  x5, #0x24
-    b.eq _fault
-    mov  w0, #3
-    b    _fault
-_bad_exception:
-    mrs  x3, esr_el1
-    mov  w0, #4
-_fault:
-    // The faulting stack may be the problem, so report from the boot stack.
-    core_id x6
-    ldr  x5, =_boot_stack_top
-    sub  x5, x5, x6, lsl #BOOT_STACK_SHIFT
-    mov  sp, x5
-    mrs  x1, elr_el1
-    mrs  x2, far_el1
-    bl   uart_fault_report
-1:  wfe
-    b    1b
 
 // ── IRQ entry and context switch ─────────────────────────────────────────────
 // The interrupted task's registers go on its own stack; C handlers run on this
@@ -287,25 +213,3 @@ start_first_task:
     ldr  x1, [x1]
     mov  sp, x1
     b    _restore_task
-
-// ── memcpy / memset ──────────────────────────────────────────────────────────
-// GCC emits calls to these for struct copies and clears. Byte loops, because
-// unaligned accesses fault while the MMU is off.
-.globl memcpy
-memcpy:
-    mov  x3, x0
-1:  cbz  x2, 2f
-    ldrb w4, [x1], #1
-    strb w4, [x3], #1
-    sub  x2, x2, #1
-    b    1b
-2:  ret
-
-.globl memset
-memset:
-    mov  x3, x0
-1:  cbz  x2, 2f
-    strb w1, [x3], #1
-    sub  x2, x2, #1
-    b    1b
-2:  ret

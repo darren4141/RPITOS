@@ -46,7 +46,8 @@ def main():
     print("| Sample | Measured | Used | Limit | % |")
     print("|---|---|--:|--:|--:|")
     for sample in json.loads((ROOT / "samples.json").read_text())["samples"]:
-        base = ROOT / "build" / sample / sample.split("/")[1]
+        name = sample.split("/")[1] + ("32" if sample in BOOT_REGIONS else "")
+        base = ROOT / "build" / sample / name
         elf, img = base.with_suffix(".elf"), base.with_suffix(".img")
         if not (elf.exists() and img.exists()):
             print(f"| `{sample}` | **not built** | | | |")

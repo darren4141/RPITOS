@@ -271,8 +271,12 @@ StatusCode scheduler_start(void)
 {
   uint32_t core_id = companion_core_id();
 
+  // A tick between picking the first task and starting it would save this boot
+  // stack as the task's. The task's own frame turns IRQs back on.
+  uint32_t saved = enter_critical();
   scheduler_switch_context();
   if (p_task_control_block[core_id] == NULL) {
+    exit_critical(saved);
     return E_EMPTY;
   }
 

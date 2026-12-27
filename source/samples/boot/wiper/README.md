@@ -21,7 +21,8 @@ Built with `UART_MINIMAL`, same as `bootstrap`.
 make SAMPLE=boot/wiper
 ```
 
-Output: `build/boot/wiper/wiper.elf / .img / .hex`
+Output: `build/boot/wiper/wiper32.elf / .img / .hex`. With `ARCH=arm64`:
+`build/arm64/boot/wiper/wiper64.*`.
 
 ## Components used
 

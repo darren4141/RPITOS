@@ -62,6 +62,12 @@ static inline void arch_isb(void)
   __asm__ volatile ("isb" ::: "memory");
 }
 
+/** @brief Drop cached instructions, so code just loaded into RAM is what runs. */
+static inline void arch_icache_invalidate(void)
+{
+  __asm__ volatile ("mcr p15, 0, %0, c7, c5, 0\n dsb\n isb" :: "r" (0U) : "memory");   // ICIALLU
+}
+
 /** @brief Wake cores waiting in wfe. */
 static inline void arch_sev(void)
 {

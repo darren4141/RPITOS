@@ -56,12 +56,13 @@ SAMPLE_EXTRA_CFLAGS += -DMAX_NUM_TASKS=32 -DUART_BUFFER_SIZE=1024
 
 ## Architecture (`ARCH`)
 
-`ARCH` selects a folder under `source/arch/`: `arm32` (default) or `arm64`
-(RTOS samples only). Its `arch.h` is on the include path for all C code, and its
+`ARCH` selects a folder under `source/arch/`: `arm32` (default) or `arm64`.
+Its `arch.h` is on the include path for all C code, and its
 `arch.mk` sets:
 
 | Variable | Meaning |
 |---|---|
+| `ARCH_BITS` | 32 or 64; also a C macro, and the suffix on boot image file names (`bootloader64.img`) |
 | `ARMGNU`, `ARCH_CFLAGS`, `ARCH_LDFLAGS` | toolchain prefix and flags |
 | `BUILD_DIR` | output folder: `build` or `build/arm64` |
 | `ARCH_SAMPLES` | pattern of samples this architecture can build |
@@ -70,9 +71,16 @@ SAMPLE_EXTRA_CFLAGS += -DMAX_NUM_TASKS=32 -DUART_BUFFER_SIZE=1024
 A component that differs per architecture has its `<component>.c` in each arch
 folder, with the header and docs staying in the shared tree (`reset` does this).
 
-The linker script is the sample's own `<sample>.ld` if it exists (boot images),
-otherwise the arch folder's `app.ld`.
+The linker script is the arch folder's `<sample>.ld` if it exists (boot images),
+otherwise its `app.ld`.
 
 Startup code comes from the same folder: `<sample>_startup.s` if it exists,
 otherwise `startup.s`. A sample can name another file from that folder with
 `SAMPLE_STARTUP` in its `config.mk`, as `boot/wiper` does.
+
+## Build ID
+
+`SAMPLE_BUILD_ID := 1` in a `config.mk` defines `BUILD_ID` for that sample's
+`main.c`: the short commit hash, plus `-dirty` if `source/`, `Makefile` or `deps.mk`
+has uncommitted changes, or `unknown` without git. Only the bootloader uses it, so
+its image differs from one commit to the next even when its code does not.

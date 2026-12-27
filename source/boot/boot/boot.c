@@ -9,7 +9,7 @@
 #include "telemetry.h"
 #include "uart.h"
 
-static uint8_t current_sector[SECTOR_SIZE];
+static uint8_t current_sector[SECTOR_SIZE] __attribute__((aligned(4)));
 static uint32_t current_sector_counter;
 static uint32_t app_ram_offset;
 
@@ -21,59 +21,130 @@ StatusCode boot_init()
   return E_OK;
 }
 
-StatusCode boot_validate_app(uint32_t app_sector)
+// Check an image's header and CRC. E_EMPTY: no usable header.
+static StatusCode check_image(uint32_t app_sector, StartPacket *hdr, uint32_t *actual_crc)
 {
-  emmc_read_blocks(app_sector, current_sector, 1U);
-  const StartPacket *start_pkt = (const StartPacket *)current_sector;
+  *actual_crc = 0U;
+  hdr->version_num = 0U;
+  hdr->fw_length = 0U;
+  hdr->crc = 0U;
 
-  if ((start_pkt->version_num != 1) || (start_pkt->fw_length == 0)) {
-#ifdef RTOS_TELEMETRY
-    // No binary CRC computed yet for a header this malformed — report what was
-    // read, with actual_crc=0/crc_ok=0 so the host still sees the failure.
-    telemetry_report_boot_info_image_header(BOOT_STAGE_BOOTLOADER, start_pkt->version_num,
-                                             start_pkt->fw_length, start_pkt->crc, 0U, 0U);
-#endif
-    return E_CORRUPTED;
+  if (emmc_read_blocks(app_sector, current_sector, 1U) != E_OK) {
+    return E_DATA;
+  }
+  *hdr = *(const StartPacket *)current_sector;
+
+  // The length limit stops a junk header from causing a very long read.
+  if ((hdr->version_num != 1) || (hdr->fw_length == 0)
+      || (hdr->fw_length > (EMMC_SECTOR_SIZE_APP - 1U) * SECTOR_SIZE)) {
+    return E_EMPTY;
   }
 
-  uint32_t remaining = start_pkt->fw_length;
-  uint32_t expected_crc = start_pkt->crc;
-  uint32_t version_num = start_pkt->version_num;
-  uint32_t fw_length = start_pkt->fw_length;
-  uint32_t sector = app_sector + 1;
-
+  uint32_t remaining = hdr->fw_length;
+  uint32_t sector = app_sector + 1U;
   CRC32 ctx;
   crc32_start(&ctx);
 
   while (remaining > 0) {
-    emmc_read_blocks(sector, current_sector, 1U);
+    if (emmc_read_blocks(sector, current_sector, 1U) != E_OK) {
+      return E_DATA;
+    }
     uint32_t chunk = (remaining < SECTOR_SIZE) ? remaining : SECTOR_SIZE;
     crc32_update(&ctx, current_sector, chunk);
     remaining -= chunk;
     sector++;
   }
 
-  uint32_t actual_crc = crc32_finish(&ctx);
-  uart_printf("boot_validate_app CRC | Expected: 0x%08X | Actual: 0x%08X\r\n", expected_crc, actual_crc);
+  *actual_crc = crc32_finish(&ctx);
+  return (*actual_crc == hdr->crc) ? E_OK : E_CRC;
+}
 
+static void report_image(const StartPacket *hdr, uint32_t actual_crc, StatusCode status)
+{
 #ifdef RTOS_TELEMETRY
-  telemetry_report_boot_info_image_header(BOOT_STAGE_BOOTLOADER, version_num, fw_length,
-                                           expected_crc, actual_crc, (actual_crc == expected_crc) ? 1U : 0U);
+  telemetry_report_boot_info_image_header(BOOT_STAGE_BOOTLOADER, hdr->version_num, hdr->fw_length,
+                                           hdr->crc, actual_crc, (status == E_OK) ? 1U : 0U);
+#else
+  (void)hdr;
+  (void)actual_crc;
+  (void)status;
 #endif
+}
 
-  return (actual_crc == expected_crc) ? E_OK : E_CORRUPTED;
+StatusCode boot_validate_app(uint32_t app_sector)
+{
+  StartPacket hdr;
+  uint32_t actual_crc;
+  StatusCode ret = check_image(app_sector, &hdr, &actual_crc);
+
+  uart_printf("boot: read back from eMMC: %s, CRC 0x%08X, expected 0x%08X\r\n",
+              boot_check_text(ret), actual_crc, hdr.crc);
+  report_image(&hdr, actual_crc, ret);
+  return ret;
+}
+
+const char *boot_check_text(StatusCode status)
+{
+  switch (status) {
+  case E_OK:      return "OK";
+  case E_EMPTY:   return "empty";
+  case E_CRC:     return "CRC mismatch";
+  case E_NOTSUPP: return "wrong architecture";
+  case E_DATA:    return "eMMC read failed";
+  default:        return "not valid";
+  }
+}
+
+StatusCode boot_check_slot(uint32_t slot, bool is_active)
+{
+  uint32_t sector = APP_SLOT_TO_SECTOR(slot);
+  StartPacket hdr;
+  uint32_t actual_crc;
+  StatusCode ret = check_image(sector, &hdr, &actual_crc);
+
+  // The host shows this as the app being booted, so only report the active slot.
+  if (is_active) {
+    report_image(&hdr, actual_crc, ret);
+  }
+  if ((ret == E_OK) && !boot_app_has_marker(sector)) {
+    ret = E_NOTSUPP;
+  }
+
+  uart_printf("boot: slot %s%s: %s", APP_SLOT_LETTER(slot), is_active ? " (active)" : "",
+              boot_check_text(ret));
+  if ((ret == E_OK) || (ret == E_NOTSUPP)) {
+    uart_printf(", %u bytes, CRC 0x%08X", hdr.fw_length, actual_crc);
+  }
+  else if (ret == E_CRC) {
+    uart_printf(", %u bytes, CRC 0x%08X, expected 0x%08X", hdr.fw_length, actual_crc, hdr.crc);
+  }
+  uart_print("\r\n");
+  return ret;
+}
+
+bool boot_app_has_marker(uint32_t app_sector)
+{
+  if (emmc_read_blocks(app_sector + 1U, current_sector, 1U) != E_OK) {
+    return false;
+  }
+  uint32_t marker = *(const uint32_t *)&current_sector[DFU_APP_MARKER_OFFSET];
+  if (marker != DFU_APP_MAGIC) {
+    uart_printf("boot: wrong app marker 0x%08X, expected 0x%08X - built for another architecture?\r\n",
+                marker, DFU_APP_MAGIC);
+    return false;
+  }
+  return true;
 }
 
 StatusCode boot_load_app(uint32_t app_sector)
 {
-  uart_print("Loading app");
-
   // Read the first sector to get our metadata
   emmc_read_blocks(app_sector, current_sector, 1U);
 
   StartPacket *start_pkt = (StartPacket *)current_sector;
 
-  uart_printf("App details: version: %u length: %uB\r\n", start_pkt->version_num, start_pkt->fw_length);
+  uart_printf("boot: loading slot %s, %u bytes\r\n",
+              (app_sector == EMMC_SECTOR_APP_B) ? "B" : "A", start_pkt->fw_length);
 
   uint32_t sectors = BYTES_TO_SECTORS(start_pkt->fw_length);
 
@@ -113,6 +184,7 @@ void boot_jump_to_app()
 
   // memory barrier - ensure all memory writes are visible
   arch_dsb();
+  arch_icache_invalidate();   // on arm64 the app loads over the bootstrap
   arch_isb();
 
   // jump

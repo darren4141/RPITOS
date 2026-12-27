@@ -372,6 +372,10 @@ StatusCode dfu_receive()
         // extra=0 — "new active_app_slot" doesn't apply to a bootloader self-update.
         telemetry_report_dfu_event(DFU_EVT_COMMITTED, DFU_TARGET_BOOTLOADER, 0);
 #endif
+        // This reset is deliberate: don't count it as a failure or re-enter DFU.
+        wdt_meta.wdt_reset_count = 0U;
+        wdt_meta_write();
+        boot_flags.dfu_requested = 0U;
         uart_deinit();
         watchdog_trigger_reset();
         // never reached
@@ -395,13 +399,8 @@ StatusCode dfu_receive()
         break;
       }
 
-      // Enforce that the image was built with the standard app startup (and so
-      // links the DFU-trigger support). The marker sits at a fixed offset in
-      // the app's vector-table region, i.e. the first firmware sector. Read it
-      // back from eMMC rather than trusting the in-flight stream.
-      uint8_t marker_sector[SECTOR_SIZE] __attribute__((aligned(4)));
-      bool marker_ok = (emmc_read_blocks(APP_SLOT_TO_SECTOR(new_slot) + 1U, marker_sector, 1U) == E_OK)
-                        && (*(const uint32_t *)&marker_sector[DFU_APP_MARKER_OFFSET] == DFU_APP_MAGIC);
+      // Read back from eMMC rather than trusting the in-flight stream.
+      bool marker_ok = boot_app_has_marker(APP_SLOT_TO_SECTOR(new_slot));
 #ifdef RTOS_TELEMETRY
       telemetry_report_dfu_event(DFU_EVT_MARKER_CHECK, DFU_TARGET_APP, marker_ok ? 1U : 0U);
 #endif

@@ -2,14 +2,14 @@
 #define RESET_H
 
 /**
- * @brief Full SoC reset via the PM watchdog; reloads the bootloader from the SD card. Never returns.
+ * @brief Full SoC reset via the PM watchdog; reloads the bootloader from eMMC. Never returns.
  * @note See docs.md for why this exists alongside enter_bootloader().
  */
 void system_hard_reset(void);
 
 /**
- * @brief Quiesce app peripherals and jump directly to the bootloader in RAM. Never returns.
- * @note See docs.md for why this exists alongside system_hard_reset().
+ * @brief Restart into the bootloader's DFU mode. Never returns.
+ * @note 32-bit jumps to the bootloader in RAM, 64-bit resets the chip; see docs.md.
  */
 void enter_bootloader(void);
 

@@ -67,6 +67,11 @@ SPSR, so `start_first_task()`'s `rfeia` turns them on at the right moment on
 its own. See `md/client/device/instrumentation.md` for the hardware
 crash-loop this was found from.
 
+`scheduler_start()` also masks IRQs itself, for apps that enabled them anyway. A
+tick after it picks the first task but before that task runs would save the boot
+stack pointer in the task's TCB, and the core would then loop in
+`start_first_task()` forever.
+
 ## Telemetry hooks (`RTOS_TELEMETRY` builds only)
 
 - Idle never goes through `task_create()`, so `scheduler_init()` sends its
