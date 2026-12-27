@@ -8,6 +8,7 @@
 #define MAX_DATA_SIZE_BYTES 256U
 
 #define PACKET_SOF          0xAA
+#define PACKET_EOF          0xBB
 
 typedef enum {
   CMD_REQ               = 0x01,
@@ -20,17 +21,6 @@ typedef enum {
   CMD_RECOVER           = 0x08,
   NUM_CMDS
 } Commands;
-
-typedef enum {
-  PACKET_STATE_START,
-  PACKET_STATE_CMD,
-  PACKET_STATE_LENGTH,
-  PACKET_STATE_PAYLOAD,
-  PACKET_STATE_CRC,
-  PACKET_STATE_END,
-  PACKET_STATE_SUCCESS,
-  PACKET_STATE_ERROR,
-} PacketState;
 
 typedef enum {
   DFU_STATE_START,

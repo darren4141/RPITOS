@@ -2,6 +2,7 @@
 
 #include <stdbool.h>
 
+#include "arch.h"
 #include "boot.h"
 #include "boot_flags.h"
 #include "crc.h"
@@ -14,7 +15,8 @@
 #define DFU_ACK               0x06
 #define DFU_NACK              0x15
 
-#define DFU_PACKET_TIMEOUT_MS 500U
+#define DFU_PACKET_TIMEOUT_MS 500U    // one whole packet; 256 bytes take 23 ms
+#define DFU_IDLE_TIMEOUT_MS   3000U   // between packets
 
 static uint32_t sectors_written;
 static uint8_t current_sector[SECTOR_SIZE];
@@ -34,88 +36,64 @@ static uint8_t dfu_telemetry_target;
 static uint32_t dfu_telemetry_last_pct;
 #endif
 
-// Helper function to receive one dfu packet at a time and pack it into a struct. also returns timeout error code
-static StatusCode dfu_packet_receive(DFU_Packet *packet)
+// Read one byte, or give up at `deadline` (a counter value).
+static StatusCode rx_until(uint8_t *out, uint64_t deadline)
 {
-  PacketState state = PACKET_STATE_START;
-  while (state != PACKET_STATE_SUCCESS) {
-    uint8_t byte = uart_rx();
-    switch (state) {
-
-    case PACKET_STATE_START:
-      if (byte == 0xAA) {
-        state = PACKET_STATE_CMD;
-      }
-      break;
-
-    case PACKET_STATE_CMD:
-      if ((byte >= CMD_REQ) && (byte < NUM_CMDS)) {
-        packet->CMD = byte;
-        state = PACKET_STATE_LENGTH;
-      }
-      else {
-        state = PACKET_STATE_ERROR;
-      }
-      break;
-
-    case PACKET_STATE_LENGTH: {
-      uint8_t byte_lsb;
-      if (uart_rx_timed(&byte_lsb, DFU_PACKET_TIMEOUT_MS) != E_OK) {
-        return E_TIMED_OUT;
-      }
-      packet->LEN = (uint16_t)((uint16_t)(byte << 8U) | byte_lsb);
-      state = PACKET_STATE_PAYLOAD;
-      break;
-    }
-
-    case PACKET_STATE_PAYLOAD: {
-      uint16_t remaining = 1;
-      packet->DATA[0] = byte;
-      while (remaining < packet->LEN) {
-        if (uart_rx_timed(&packet->DATA[remaining], DFU_PACKET_TIMEOUT_MS) != E_OK) {
-          return E_TIMED_OUT;
-        }
-        remaining++;
-      }
-      state = PACKET_STATE_CRC;
-      break;
-    }
-
-    case PACKET_STATE_CRC: {
-      uint8_t crc_b2, crc_b3, crc_b4;
-      if (uart_rx_timed(&crc_b2, DFU_PACKET_TIMEOUT_MS) != E_OK) {
-        return E_TIMED_OUT;
-      }
-      if (uart_rx_timed(&crc_b3, DFU_PACKET_TIMEOUT_MS) != E_OK) {
-        return E_TIMED_OUT;
-      }
-      if (uart_rx_timed(&crc_b4, DFU_PACKET_TIMEOUT_MS) != E_OK) {
-        return E_TIMED_OUT;
-      }
-
-      packet->CRC = ((uint32_t)(byte << 24U) | (uint32_t)(crc_b2 << 16U) | (uint32_t)(crc_b3 << 8U) | crc_b4);
-      state = PACKET_STATE_END;
-      break;
-    }
-
-    case PACKET_STATE_END:
-      if (byte == 0xBB) {
-        state = PACKET_STATE_SUCCESS;
-      }
-      break;
-
-    case PACKET_STATE_ERROR:
-      packet->CMD = 0;
-      packet->CRC = 0;
-      packet->LEN = 0;
-      state = PACKET_STATE_START;
-      break;
-
-    default:
-      break;
+  while (uart_rx_nonblocking(out) != E_OK) {
+    if (arch_counter_read() >= deadline) {
+      return E_TIMED_OUT;
     }
   }
   return E_OK;
+}
+
+static uint64_t deadline_ms(uint32_t ms)
+{
+  return arch_counter_read() + ((uint64_t)arch_counter_freq() * ms / 1000U);
+}
+
+// Receive one packet. Every wait is bounded, so an abandoned transfer always
+// ends and the next one can start. See docs.md.
+static StatusCode dfu_packet_receive(DFU_Packet *packet)
+{
+  uint8_t byte = 0;
+  uint8_t header[3];
+  uint8_t trailer[5];
+
+  // The limit covers the whole wait: stray bytes must not extend it.
+  uint64_t deadline = deadline_ms(DFU_IDLE_TIMEOUT_MS);
+  while (byte != PACKET_SOF) {
+    if ((arch_counter_read() >= deadline) || (rx_until(&byte, deadline) != E_OK)) {
+      return E_TIMED_OUT;
+    }
+  }
+
+  deadline = deadline_ms(DFU_PACKET_TIMEOUT_MS);
+  for (uint32_t i = 0; i < sizeof(header); i++) {
+    if (rx_until(&header[i], deadline) != E_OK) {
+      return E_TIMED_OUT;
+    }
+  }
+  packet->CMD = header[0];
+  packet->LEN = (uint16_t)(((uint32_t)header[1] << 8U) | header[2]);
+  if ((packet->CMD < CMD_REQ) || (packet->CMD >= NUM_CMDS)
+      || (packet->LEN == 0U) || (packet->LEN > MAX_DATA_SIZE_BYTES)) {
+    return E_CORRUPTED;
+  }
+
+  for (uint32_t i = 0; i < packet->LEN; i++) {
+    if (rx_until(&packet->DATA[i], deadline) != E_OK) {
+      return E_TIMED_OUT;
+    }
+  }
+  for (uint32_t i = 0; i < sizeof(trailer); i++) {
+    if (rx_until(&trailer[i], deadline) != E_OK) {
+      return E_TIMED_OUT;
+    }
+  }
+  packet->CRC = ((uint32_t)trailer[0] << 24U) | ((uint32_t)trailer[1] << 16U)
+                | ((uint32_t)trailer[2] << 8U) | trailer[3];
+  return (trailer[4] == PACKET_EOF) ? E_OK : E_CORRUPTED;
 }
 
 StatusCode dfu_init()
@@ -165,14 +143,15 @@ StatusCode dfu_receive()
 
   while (state != DFU_STATE_DONE && state != DFU_STATE_ABORT) {
     DFU_Packet packet;
-    if (dfu_packet_receive(&packet) != E_OK) {
-      // Timed out mid-transfer. We were writing the *inactive* slot, so the
-      // active slot is untouched - just abandon without committing the flip.
-      uart_print("DFU: session timed out\r\n");
+    StatusCode rx_status = dfu_packet_receive(&packet);
+    if (rx_status != E_OK) {
+      // Transfer abandoned or garbled. We were writing the *inactive* slot, so
+      // the active slot is untouched - just abandon without committing the flip.
+      uart_print((rx_status == E_TIMED_OUT) ? "DFU: session timed out\r\n" : "DFU: bad packet, session ended\r\n");
 #ifdef RTOS_TELEMETRY
       telemetry_report_dfu_event(DFU_EVT_ABORTED, dfu_telemetry_target, DFU_ABORT_TIMEOUT);
 #endif
-      return E_TIMED_OUT;
+      return rx_status;
     }
     switch (packet.CMD) {
     case CMD_REQ:

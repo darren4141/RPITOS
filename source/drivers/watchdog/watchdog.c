@@ -126,6 +126,17 @@ bool watchdog_was_wdt_reset(void)
   return (PM_RSTS & PM_RSTS_HADWRQ) != 0;
 }
 
+void watchdog_arm(uint32_t timeout_s)
+{
+  if (timeout_s > PM_WDOG_MAX_TIMEOUT) {
+    timeout_s = PM_WDOG_MAX_TIMEOUT;
+  }
+  s_timeout_ticks = (timeout_s * PM_WDOG_TICKS_PER_S) & PM_WDOG_COUNT_MASK;
+
+  PM_WDOG = PM_PASSWORD | s_timeout_ticks;
+  PM_RSTC = PM_PASSWORD | PM_RSTC_WRCFG_FULL_RESET;
+}
+
 StatusCode watchdog_init(WatchdogConfig *config)
 {
   if ((config == NULL) || (config->timeout_s == 0)) {
@@ -135,11 +146,8 @@ StatusCode watchdog_init(WatchdogConfig *config)
     config->timeout_s = PM_WDOG_MAX_TIMEOUT;
   }
 
-  s_timeout_ticks = (config->timeout_s * PM_WDOG_TICKS_PER_S) & PM_WDOG_COUNT_MASK;
   s_config = config;
-
-  PM_WDOG = PM_PASSWORD | s_timeout_ticks;
-  PM_RSTC = PM_PASSWORD | PM_RSTC_WRCFG_FULL_RESET;
+  watchdog_arm(config->timeout_s);
 
   emmc_init();   // idempotent — no-op if already initialized
   if (wdt_meta_read() == E_OK) {
