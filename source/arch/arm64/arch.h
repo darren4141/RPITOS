@@ -4,6 +4,7 @@
 // Everything C code needs from the CPU itself, 64-bit ARM version. Provides the
 // same functions as the arm32 arch.h. See docs.md.
 
+#include <stdbool.h>
 #include <stdint.h>
 
 /** One stack slot; task stack depths are counted in these. */
@@ -38,10 +39,23 @@ static inline void arch_irq_disable(void)
   __asm__ volatile ("msr daifset, #2" ::: "memory");
 }
 
+static inline bool arch_irq_enabled(void)
+{
+  uint64_t daif;
+  __asm__ volatile ("mrs %0, daif" : "=r" (daif));
+  return (daif & (1U << 7)) == 0U;
+}
+
 /** @brief Mask IRQs and FIQs — for handing the core over to another image. */
 static inline void arch_irq_fiq_disable(void)
 {
   __asm__ volatile ("msr daifset, #3" ::: "memory");
+}
+
+/** @brief Save the calling task and run whichever task the scheduler picks. */
+static inline void arch_yield(void)
+{
+  __asm__ volatile ("svc #0" ::: "memory");
 }
 
 // ── Barriers and hints ────────────────────────────────────────────────────────
@@ -71,6 +85,12 @@ static inline void arch_icache_invalidate(void)
 static inline void arch_sev(void)
 {
   __asm__ volatile ("sev");
+}
+
+/** @brief Sleep until an interrupt is pending. */
+static inline void arch_wait_for_interrupt(void)
+{
+  __asm__ volatile ("dsb sy; wfi" ::: "memory");
 }
 
 static inline void arch_nop(void)

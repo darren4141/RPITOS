@@ -93,8 +93,12 @@ when re-parking, because at first boot core 0 may already have filled it.
 An interrupt saves the task's registers in a 272-byte frame on the task's own
 stack: `[x0-x30][elr][spsr][pad]`. `arch_task_stack_init()` builds the same
 frame for a new task, so change them together. C handlers run on a per-core IRQ
-stack. A timer tick stores the stack pointer in the current TCB and loads the
-next task's.
+stack. To switch, the `switch_task` macro stores the stack pointer in the current
+TCB and loads the next task's.
+
+`arch_yield()` is an `svc`, which arrives at `_sync_entry` with the faults. That
+checks the exception class before touching the stack, since a bad stack may be
+what caused the fault, and saves the same frame only for an `svc`.
 
 Floating-point registers are not saved, so `-mgeneral-regs-only` stops the
 compiler from using them.

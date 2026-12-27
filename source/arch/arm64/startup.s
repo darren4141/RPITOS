@@ -96,7 +96,7 @@ _vectors:
     vector _bad_exception
     vector _bad_exception
     vector _bad_exception
-    vector _sync_handler              // current EL, SP_EL1
+    vector _sync_entry                // current EL, SP_EL1
     vector _irq_handler
     vector _bad_exception             // FIQ
     vector _bad_exception             // SError
@@ -114,7 +114,7 @@ _vectors:
 // The interrupted task's registers go on its own stack; C handlers run on this
 // core's IRQ stack. Held across the calls below, in callee-saved registers:
 //   x19 core id   x20 task SP   x21 GICC base   w22 IAR   x24 &TCB pointer
-_irq_handler:
+.macro save_task
     sub  sp, sp, #FRAME_SIZE
     stp  x0,  x1,  [sp, #16 * 0]
     stp  x2,  x3,  [sp, #16 * 1]
@@ -141,6 +141,21 @@ _irq_handler:
     ldr  x0, =_irq_stack_top
     sub  x0, x0, x19, lsl #IRQ_STACK_SHIFT
     mov  sp, x0
+.endm
+
+// Save x20 as the current task's SP, pick a task, and leave its SP in x20.
+.macro switch_task
+    ldr  x24, =p_task_control_block
+    add  x24, x24, x19, lsl #3
+    ldr  x0, [x24]
+    str  x20, [x0]                    // current_sp is the TCB's first field
+    bl   scheduler_switch_context
+    ldr  x0, [x24]
+    ldr  x20, [x0]
+.endm
+
+_irq_handler:
+    save_task
 
     // The companion-core signal bypasses the GIC, so check it first.
     ldr  x0, =LOCAL_IRQ_SRC
@@ -155,17 +170,13 @@ _irq_handler:
     cmp  w0, #TIMER_INTID
     b.eq _tick
     bl   irq_dispatch
-    b    _irq_eoi
-
+    bl   scheduler_switch_needed      // did the handler wake a more important task?
+    cbz  w0, _irq_eoi
+    b    _switch
 _tick:
-    ldr  x24, =p_task_control_block
-    add  x24, x24, x19, lsl #3
-    ldr  x0, [x24]
-    str  x20, [x0]                    // current_sp is the TCB's first field
     bl   timer_tick_handler
-    bl   scheduler_switch_context
-    ldr  x0, [x24]
-    ldr  x20, [x0]
+_switch:
+    switch_task
 
 _irq_eoi:
     str  w22, [x21, #0x10]            // GICC_EOIR
@@ -194,6 +205,19 @@ _restore_task:
     ldp  x0,  x1,  [sp, #16 * 0]
     add  sp, sp, #FRAME_SIZE
     eret
+
+// arch_yield() arrives here as an svc. Anything else is a fault, which must not
+// touch the stack: a bad stack may be the cause.
+_sync_entry:
+    msr  tpidr_el1, x0
+    mrs  x0, esr_el1
+    lsr  x0, x0, #26                  // exception class
+    cmp  x0, #0x15                    // svc from 64-bit code
+    b.ne _sync_handler
+    mrs  x0, tpidr_el1
+    save_task
+    switch_task
+    b    _irq_return
 
 _park_request:
     ldr  x0, =LOCAL_MBOX0_CLR

@@ -122,18 +122,21 @@ checked independently or a pending IPI would be silently missed as
 "spurious" and dropped.
 
 **INTID dispatch.** GIC ID 30 (nCNTPNSIRQ, EL1 non-secure physical timer)
-branches to `cntx_switch$` and stays entirely in assembly — it saves/restores
-SP directly and can't go through C. Every other INTID (DMA TX = 119, UART RX
+branches to `cntx_switch$`, which runs the tick handler and then always
+switches. Every other INTID (DMA TX = 119, UART RX
 = 153, ...) goes through the C dispatch table via `irq_dispatch()`, running
-on the IRQ-mode stack.
+on the IRQ-mode stack, and then switches only if `scheduler_switch_needed()`.
+
+**`arch_yield()`.** `_svc_handler` builds the same frame, so a task that yielded
+and one that was interrupted resume the same way. `svc` overwrites `lr_svc`,
+which is why `arch_yield()` lists `lr` as clobbered. There is no interrupt to
+acknowledge, so it skips the EOI.
 
 **Per-core TCB indexing.** `p_task_control_block` is one slot per core
 (`TaskControlBlock *p_task_control_block[COMPANION_CORE_MAX_CORES]`);
-`cntx_switch$` indexes it by `MPIDR & 3`, not a bare symbol load, and keeps
-the core ID in `r5` (callee-saved per AAPCS) so it survives the two `bl`
-calls to `timer_tick_handler`/`scheduler_switch_context` — `r0-r3` are
-caller-saved and get clobbered by them, so `&p_task_control_block[core_id]`
-is recomputed after those calls rather than reused.
+the `switch_task` macro indexes it by `MPIDR & 3`, kept in `r5` (callee-saved
+per AAPCS) so it survives the call to `scheduler_switch_context`. `r0-r3` are
+clobbered by that call, so the slot is looked up again afterwards.
 
 ## Companion-core park protocol
 
