@@ -1,0 +1,226 @@
+#!/usr/bin/env python3
+"""Flash samples onto a real board and check what they print.
+
+    python3 hil/hil.py                     # every sample
+    python3 hil/hil.py full_demo           # just these
+    python3 hil/hil.py --list
+
+Needs built images and the settings file (see docs.md). Settings can also be
+given as options.
+
+Exit code: 0 passed, 1 a check failed, 2 the board or the rig is the problem.
+"""
+
+import argparse
+import configparser
+import contextlib
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+import serial
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+sys.dont_write_bytecode = True   # keep __pycache__ out of the repo
+
+import dfu_flash  # noqa: E402
+from checks import CHECKS, RESET_TEXT, Run, common  # noqa: E402
+
+CONFIG = r"C:\ProgramData\rpitos-hil.ini" if os.name == "nt" else "/etc/rpitos-hil.ini"
+CONSOLE_BAUD = 115200
+TELEMETRY_BAUD = 921600
+
+# Long enough for a hung app to be reset by its watchdog until the bootloader
+# gives up on it and waits for an update.
+FLASH_ATTEMPTS = 3
+
+DFU_DONE = "now active (trial)"
+APP_STARTED = "boot: jumping to app"
+
+
+results = []
+
+
+def report(line):
+    """Print a line, and keep it for the summary page of a GitHub job."""
+    print(line, flush=True)
+    results.append(line)
+
+
+def write_summary():
+    path = os.environ.get("GITHUB_STEP_SUMMARY")
+    if path and results:
+        with open(path, "a", encoding="utf-8") as f:
+            f.write("```\n" + "\n".join(results) + "\n```\n")
+
+
+class RigError(Exception):
+    """The rig is at fault, not the code under test."""
+
+
+class RecordingSerial(serial.Serial):
+    """Keeps a copy of everything read, including what dfu_flash reads."""
+
+    record = b""
+
+    def read(self, size=1):
+        data = super().read(size)
+        self.record += data
+        return data
+
+    def text(self):
+        return self.record.decode("utf-8", errors="replace")
+
+
+def open_port(port, baud, wait):
+    # exclusive: a CI job and someone on SSH must not use the board together.
+    deadline = time.monotonic() + wait
+    told = False
+    while True:
+        try:
+            return RecordingSerial(port, baud, timeout=1, exclusive=True)
+        except serial.SerialException as e:
+            if not os.path.exists(port) and os.name != "nt":
+                raise RigError(f"{port} is missing: is the adapter plugged into the same USB socket?")
+            if time.monotonic() >= deadline:
+                raise RigError(f"cannot open {port}: {e}")
+            if not told:
+                print(f"{port} is busy, waiting up to {wait} s", flush=True)
+                told = True
+            time.sleep(2)
+
+
+def flash(console, image, log):
+    with contextlib.redirect_stdout(log):
+        for _ in range(FLASH_ATTEMPTS):
+            if dfu_flash.flash(console, str(image)):
+                return
+    raise RigError("could not flash the board; it may need a power cycle (see docs.md)")
+
+
+def watch(console, telemetry, seconds):
+    """Collect output until the app has run for `seconds` or the board resets."""
+    if telemetry:
+        telemetry.reset_input_buffer()
+        telemetry.record = b""
+    deadline = time.monotonic() + 10
+    started = False
+    while time.monotonic() < deadline:
+        for port in (console, telemetry):
+            if port and port.in_waiting:
+                port.read(port.in_waiting)
+        # The previous app's output is in the record too, so start at this update.
+        app = console.text().rpartition(DFU_DONE)[2].partition(APP_STARTED)[2]
+        if app and not started:
+            started = True
+            deadline = time.monotonic() + seconds
+        if RESET_TEXT.search(app):
+            break
+        time.sleep(0.02)
+    if not started:
+        raise RigError("the bootloader took the image but did not start it")
+    # Drop the last line, which may be cut off in the middle of a number.
+    return app.rpartition("\n")[0] + "\n"
+
+
+def run_check(name, image, console, telemetry, log_dir):
+    check = CHECKS[name]
+    console.record = b""
+    try:
+        with open(log_dir / f"{name}.flash.log", "w", encoding="utf-8") as log:
+            flash(console, image, log)
+        app = watch(console, telemetry, check.seconds)
+    finally:
+        (log_dir / f"{name}.console.log").write_bytes(console.record)
+        if telemetry:
+            (log_dir / f"{name}.telemetry.bin").write_bytes(telemetry.record)
+    run = Run(app, telemetry.record if telemetry else None, check.seconds)
+    # After a fault or reset, the other checks would only add noise.
+    return common(run) or check.func(run), app
+
+
+def read_config():
+    config = configparser.ConfigParser()
+    config.read(CONFIG)
+    return config["rig"] if config.has_section("rig") else {}
+
+
+def main():
+    rig = read_config()
+    parser = argparse.ArgumentParser(description="Run samples on a real board and check their output")
+    parser.add_argument("samples", nargs="*", help="samples to run (default: all)")
+    parser.add_argument("--list", action="store_true", help="list the samples that have a check")
+    parser.add_argument("--images", type=Path, default=ROOT / "build", help="build folder (default: build)")
+    parser.add_argument("--logs", type=Path, default=ROOT / "build" / "hil", help="where to save the output")
+    parser.add_argument("--wait", type=int, default=0, help="seconds to wait if the board is in use")
+    parser.add_argument("--console", default=rig.get("console"), help="console serial port")
+    parser.add_argument("--telemetry", default=rig.get("telemetry"), help="telemetry serial port (optional)")
+    parser.add_argument("--arch", default=rig.get("arch", "arm64"), choices=["arm32", "arm64"],
+                        help="architecture of the board's bootloader")
+    parser.add_argument("--pca9685", action="store_true", default=rig.get("pca9685") == "yes",
+                        help="a PCA9685 is wired to the board")
+    args = parser.parse_args()
+
+    if args.list:
+        print("\n".join(CHECKS))
+        return 0
+    unknown = [s for s in args.samples if s not in CHECKS]
+    if unknown:
+        parser.error(f"no check for {', '.join(unknown)}; see --list")
+    if not args.console:
+        parser.error(f"no console port: pass --console, or set it in {CONFIG} (see docs.md)")
+
+    if not args.samples:
+        listed = json.loads((ROOT / "samples.json").read_text())["samples"]
+        for name in listed:
+            if name.startswith("rtos/") and name[5:] not in CHECKS:
+                report(f"note: {name} has no check in hil/checks.py")
+
+    image_dir = args.images / "arm64" / "rtos" if args.arch == "arm64" else args.images / "rtos"
+    names = args.samples or list(CHECKS)
+    images = {name: image_dir / name / f"{name}.img" for name in names}
+    missing = [str(path) for path in images.values() if not path.exists()]
+    if missing:
+        raise RigError(f"not built: {', '.join(missing)}")
+
+    args.logs.mkdir(parents=True, exist_ok=True)
+    console = open_port(args.console, CONSOLE_BAUD, args.wait)
+    telemetry = open_port(args.telemetry, TELEMETRY_BAUD, args.wait) if args.telemetry else None
+
+    if not telemetry:
+        report("note: no telemetry port, so the telemetry output is not checked")
+
+    failed = 0
+    for name in names:
+        if CHECKS[name].needs == "pca9685" and not args.pca9685:
+            report(f"SKIP  {name}: no PCA9685 on this rig")
+            continue
+        try:
+            problems, app = run_check(name, images[name], console, telemetry, args.logs)
+        except RigError as e:
+            raise RigError(f"{name}: {e}")
+        report(f"{'FAIL' if problems else 'PASS'}  {name}")
+        if problems:
+            failed += 1
+            for problem in problems:
+                report(f"      {problem}")
+            report("      last output:")
+            for line in app.splitlines()[-15:]:
+                report(f"      | {line}")
+    print(f"\n{failed} failed. Full output is in {args.logs}")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8", errors="replace")
+    try:
+        code = main()
+    except (RigError, serial.SerialException) as e:
+        report(f"RIG   {e}")
+        code = 2
+    write_summary()
+    sys.exit(code)

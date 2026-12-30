@@ -1,0 +1,261 @@
+"""What each sample's output must look like on the real board.
+
+Each check gets a Run and returns a list of problems; an empty list is a pass.
+See docs.md for why checks search for values instead of whole lines.
+"""
+
+import re
+import struct
+import zlib
+from collections import namedtuple
+
+# app:       console text from the moment the bootloader started the app
+# telemetry: raw bytes from the telemetry UART, or None if it isn't connected
+# seconds:   how long the app was watched
+Run = namedtuple("Run", "app telemetry seconds")
+
+# needs: "telemetry" or "pca9685" if the check is pointless without it
+Check = namedtuple("Check", "func seconds needs", defaults=[None])
+
+RESET_TEXT = re.compile(r"boot: rpitos bootloader|bootstrap: starting")
+FAULT_TEXT = re.compile(r"PC=\S+ A=\S+ S=\S+ K=\S+|EXCEPTION: .*")
+
+
+# ── Helpers ───────────────────────────────────────────────────────────────────
+
+def numbers(pattern, text):
+    return [int(n) for n in re.findall(pattern, text)]
+
+
+def counts_up(name, values, at_least):
+    """Every value is one more than the last, and there are enough of them."""
+    problems = []
+    if len(values) < at_least:
+        problems.append(f"{name}: seen {len(values)} times, expected at least {at_least:.0f}")
+    for prev, cur in zip(values, values[1:]):
+        if cur != prev + 1:
+            problems.append(f"{name}: {prev} was followed by {cur}")
+            break
+    return problems
+
+
+def every(name, times, period, tolerance, at_least):
+    """Timestamps in ms are `period` apart."""
+    problems = []
+    if len(times) < at_least:
+        problems.append(f"{name}: seen {len(times)} times, expected at least {at_least:.0f}")
+    for prev, cur in zip(times, times[1:]):
+        if abs(cur - prev - period) > tolerance:
+            problems.append(f"{name}: {cur - prev} ms between {prev} and {cur}, expected {period}")
+            break
+    return problems
+
+
+def common(run):
+    """Checks that apply to every app."""
+    problems = []
+    fault = FAULT_TEXT.search(run.app)
+    if fault:
+        problems.append(f"CPU fault: {fault.group(0)}")
+    if RESET_TEXT.search(run.app):
+        problems.append("the board reset while the app was running")
+    return problems
+
+
+# ── Samples ───────────────────────────────────────────────────────────────────
+
+def queue_and_semaphore(run):
+    app, s = run.app, run.seconds
+    received = re.findall(r"Task 4 \| recv \[(\d+)\] msg = (\d+)", app)
+    problems = counts_up("queue send", numbers(r"Task 1 \| sent (\d+)", app), 2 * s)
+    problems += counts_up("queue receive", [int(n) for n, _ in received], 2 * s)
+    problems += counts_up("semaphore take", numbers(r"semaphore taken - (\d+)", app), s / 2)
+    problems += counts_up("stack monitor", numbers(r"\((\d+)\) Task 5", app), 2 * s)
+    wrong = [f"[{n}] = {msg}" for n, msg in received if int(msg) != int(n) - 1]
+    if wrong:
+        problems.append(f"queue delivered the wrong message: {wrong[0]}")
+    return problems
+
+
+def full_demo(run):
+    problems = queue_and_semaphore(run)
+    if "dma: selftest OK" not in run.app:
+        problems.append("DMA self-test did not pass")
+    return problems
+
+
+def preemption(run):
+    # LOW prints faster than the UART can send, so lines go missing by design.
+    app, s = run.app, run.seconds
+    problems = []
+    ticks = [(int(t), int(n)) for t, n in re.findall(r"\[ *(\d+)\] MID : tick (\d+)\r", app)]
+    if len(ticks) < 5 * (s - 2):
+        problems.append(f"MID: only {len(ticks)} ticks seen while LOW was busy")
+    for (t1, n1), (t2, n2) in zip(ticks, ticks[1:]):
+        if n2 <= n1 or abs((t2 - t1) - 50 * (n2 - n1)) > 5 * (n2 - n1):
+            problems.append(f"MID: tick {n1} at {t1} ms, then tick {n2} at {t2} ms; expected 50 ms each")
+            break
+    high = numbers(r"\[ *(\d+)\] HIGH\r", app)
+    if len(high) < s / 1.3 / 2:
+        problems.append(f"HIGH: only ran {len(high)} times")
+    if len(re.findall(r"\] LOW\r", app)) < 100:
+        problems.append("LOW: hardly ran")
+    return problems
+
+
+def mutex_inheritance(run):
+    app = run.app
+    blocked = {int(n): int(t) for t, n in
+               re.findall(r"\[ *(\d+)\] HIGH: \[round (\d+)\] blocking", app)}
+    acquired = {int(n): int(t) for t, n in
+                re.findall(r"\[ *(\d+)\] HIGH: \[round (\d+)\] acquired", app)}
+    mid = numbers(r"\[ *(\d+)\] MID : tick", app)
+    low = [(int(t), int(p)) for t, p in
+           re.findall(r"\[ *(\d+)\] LOW : working\.\.\. \(priority=(\d+)", app)]
+
+    problems = []
+    if len(acquired) < 2:
+        problems.append(f"HIGH got the mutex {len(acquired)} times, expected at least 2")
+    for n in sorted(blocked.keys() & acquired.keys()):
+        start, end = blocked[n], acquired[n]
+        early = [t for t in mid if start + 1 < t < end]
+        if early:
+            problems.append(f"round {n}: MID ran at {early[0]} ms while LOW should have been boosted")
+        held = [p for t, p in low if start + 1 < t < end]
+        if len(held) < 10:
+            problems.append(f"round {n}: LOW printed {len(held)} times while HIGH waited, expected 10 or more")
+        elif set(held) != {3}:
+            problems.append(f"round {n}: LOW ran at priority {sorted(set(held))} while HIGH waited, expected 3")
+    if set(numbers(r"LOW : acquired \(priority=(\d+)", app)) != {1}:
+        problems.append("LOW did not go back to priority 1 after releasing the mutex")
+    return problems
+
+
+def software_timer(run):
+    before, stopped, after = run.app.partition("[demo] fast timer STOPPED")
+    if not stopped:
+        return ["the demo never reached the point where it stops the fast timer (8 s)"]
+
+    def fired(name, text):
+        return numbers(r"\[ *(\d+) ms\] " + name, text)
+
+    problems = every("fast timer", fired("fast", before), 500, 5, 14)
+    problems += every("medium timer", fired("medium", run.app), 1000, 5, 9)
+    problems += every("slow timer", fired("slow", before), 2000, 5, 3)
+    if fired("fast", after):
+        problems.append("fast timer still fired after it was stopped")
+    if not fired("slow", after):
+        problems.append("slow timer did not fire after it was reset")
+    one_shot = fired("one-shot", run.app)
+    if len(one_shot) != 1:
+        problems.append(f"one-shot timer fired {len(one_shot)} times, expected once")
+    if len(fired("  spawned one-shot", run.app)) < 3:
+        problems.append("spawned one-shot timers did not keep firing")
+    return problems
+
+
+def multicore_blink(run):
+    problems = []
+    periods = {"core 1 task16": 1000, "core 1 task20": 500, "core 1 task21": 250,
+               "core 0 taskA": 1000, "core 0 taskB": 700}
+    for task, period in periods.items():
+        expected = run.seconds * 1000 / period
+        problems += counts_up(task, numbers(task + r": message (\d+)", run.app), expected * 0.7)
+        stamps = [(int(n), int(t)) for n, t in
+                  re.findall(task + r": message (\d+) @ (\d+) ms", run.app)]
+        for (n1, t1), (n2, t2) in zip(stamps, stamps[1:]):
+            if abs((t2 - t1) - period * (n2 - n1)) > 0.05 * period * (n2 - n1):
+                problems.append(f"{task}: message {n1} at {t1} ms, then {n2} at {t2} ms; "
+                                f"expected {period} ms each")
+                break
+    return problems
+
+
+def multicore_full_demo(run):
+    app, s = run.app, run.seconds
+    shared = re.findall(r"core (\d): shared counter now (\d+)", app)
+    problems = counts_up("shared counter", [int(n) for _, n in shared], s)
+    for core in "012":
+        if core not in {c for c, _ in shared}:
+            problems.append(f"core {core} never got the shared mutex")
+
+    ping = numbers(r"ping (\d+) sent", app)
+    pong = numbers(r"pong (\d+) received", app)
+    problems += counts_up("semaphore ping", ping, s)
+    problems += counts_up("semaphore pong", pong, s)
+    if abs(len(ping) - len(pong)) > 1:
+        problems.append(f"{len(ping)} pings but {len(pong)} pongs")
+    problems += counts_up("queue send", numbers(r"sent msg (\d+)", app), 3 * s)
+    problems += counts_up("queue receive", numbers(r"received msg (\d+)", app), 3 * s)
+
+    # Producer and consumer take strict turns; one full turn is at least 2.5 s.
+    steps = re.findall(r"(produced|processing) batch (\d+)|batch (\d+) (done|acked)", app)
+    turns = [(a or d, int(b or c)) for a, b, c, d in steps]
+    order = ["produced", "processing", "done", "acked"]
+    expected = [(order[i % 4], i // 4) for i in range(len(turns))]
+    if len(turns) < 8:
+        problems.append(f"handshake: only {len(turns) // 4} turns in {s} s")
+    for got, want in zip(turns, expected):
+        if got != want:
+            problems.append(f"handshake: got {got[0]} {got[1]}, expected {want[0]} {want[1]}")
+            break
+
+    if run.telemetry is not None:
+        problems += telemetry(run.telemetry, s)
+    return problems
+
+
+def pwm_fade_demo(run):
+    if "breathing channels 4 and 5" not in run.app:
+        return ["the PCA9685 did not initialise"]
+    return []
+
+
+# ── Telemetry UART ────────────────────────────────────────────────────────────
+
+HEARTBEAT, TICK_STATE = 0, 2
+
+
+def parse_frames(data):
+    """Return ([(type, seq, payload)], bytes skipped after the first good frame)."""
+    frames, skipped, i = [], 0, 0
+    while i + 10 <= len(data):
+        size = 10 + int.from_bytes(data[i + 3:i + 5], "big")
+        if data[i] == 0xA5 and size <= 74:
+            if i + size > len(data):
+                break   # cut off by the end of the capture
+            body, end = data[i:i + size - 5], data[i + size - 5:i + size]
+            if end == struct.pack("<I", zlib.crc32(body)) + b"\x5A":
+                frames.append((body[1], body[2], bytes(body[5:])))
+                i += size
+                continue
+        skipped += bool(frames)
+        i += 1
+    return frames, skipped
+
+
+def telemetry(data, seconds):
+    frames, skipped = parse_frames(data)
+    if not frames:
+        return [f"telemetry: no valid packets in {len(data)} bytes"]
+    problems = []
+    if skipped > len(data) / 100:
+        problems.append(f"telemetry: {skipped} of {len(data)} bytes were not part of a valid packet")
+    beats = [int.from_bytes(p, "big") for kind, _, p in frames if kind == HEARTBEAT]
+    problems += counts_up("telemetry heartbeat", beats, 5 * seconds)
+    cores = {p[0] for kind, _, p in frames if kind == TICK_STATE}
+    if cores != {0, 1, 2, 3}:
+        problems.append(f"telemetry: scheduler ticks only from cores {sorted(cores)}")
+    return problems
+
+
+CHECKS = {
+    "full_demo": Check(full_demo, 10),
+    "heavy_overlap": Check(queue_and_semaphore, 10),
+    "preemption": Check(preemption, 8),
+    "mutex_inheritance": Check(mutex_inheritance, 10),
+    "software_timer": Check(software_timer, 12),
+    "multicore_blink": Check(multicore_blink, 8),
+    "multicore_full_demo": Check(multicore_full_demo, 15),
+    "pwm_fade_demo": Check(pwm_fade_demo, 5, "pca9685"),
+}

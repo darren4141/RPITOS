@@ -1,0 +1,66 @@
+name: HIL
+
+# Never add pull_request here: this repo is public, and that would run
+# strangers' code on the laptop. See hil/docs.md, "Security".
+on:
+  push:
+    branches: ["**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# The branch rule on master refers to both jobs by name; rename them together.
+jobs:
+  hil-build:
+    if: github.repository == 'darren4141/RPITOS'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-arm-none-eabi binutils-arm-none-eabi \
+            gcc-aarch64-linux-gnu
+
+      # Both architectures: the rig's own config says which one its board runs.
+      - name: Build
+        run: |
+          make -j"$(nproc)" --output-sync=target
+          make ARCH=arm64 -j"$(nproc)" --output-sync=target
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: images
+          path: build/**/*.img
+          if-no-files-found: error
+          retention-days: 7
+
+  hil-board:
+    needs: hil-build
+    runs-on: [self-hosted, rpitos-hil]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: images
+          path: build
+
+      # A Python step runs the same on a Windows or Linux laptop.
+      - name: Test on the board
+        shell: python
+        run: |
+          import subprocess, sys
+          sys.exit(subprocess.call([sys.executable, "hil/hil.py", "--wait", "900"]))
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: hil-logs
+          path: build/hil
+          if-no-files-found: ignore
+          retention-days: 14
