@@ -16,6 +16,7 @@ import configparser
 import contextlib
 import json
 import os
+import re
 import sys
 import time
 from pathlib import Path
@@ -39,6 +40,11 @@ FLASH_ATTEMPTS = 3
 
 DFU_DONE = "now active (trial)"
 APP_STARTED = "boot: jumping to app"
+
+
+def sample_path(name):
+    """Checks leave out the category of rtos samples."""
+    return name if "/" in name else f"rtos/{name}"
 
 
 class RigError(Exception):
@@ -85,8 +91,8 @@ def flash(console, image, log):
     raise RigError("could not flash the board; it may need a power cycle (see docs.md)")
 
 
-def watch(console, telemetry, seconds):
-    """Collect output until the app has run for `seconds` or the board resets."""
+def watch(console, telemetry, seconds, done=None):
+    """Collect output until the app has run for `seconds`, prints `done`, or resets."""
     if telemetry:
         telemetry.reset_input_buffer()
         telemetry.record = b""
@@ -101,7 +107,7 @@ def watch(console, telemetry, seconds):
         if app and not started:
             started = True
             deadline = time.monotonic() + seconds
-        if RESET_TEXT.search(app):
+        if RESET_TEXT.search(app) or (done and re.search(done, app)):
             break
         time.sleep(0.02)
     if not started:
@@ -112,15 +118,16 @@ def watch(console, telemetry, seconds):
 
 def run_check(name, image, console, telemetry, log_dir):
     check = CHECKS[name]
+    log_name = name.replace("/", "_")
     console.record = b""
     try:
-        with open(log_dir / f"{name}.flash.log", "w", encoding="utf-8") as log:
+        with open(log_dir / f"{log_name}.flash.log", "w", encoding="utf-8") as log:
             flash(console, image, log)
-        app = watch(console, telemetry, check.seconds)
+        app = watch(console, telemetry, check.seconds, check.done)
     finally:
-        (log_dir / f"{name}.console.log").write_bytes(console.record)
+        (log_dir / f"{log_name}.console.log").write_bytes(console.record)
         if telemetry:
-            (log_dir / f"{name}.telemetry.bin").write_bytes(telemetry.record)
+            (log_dir / f"{log_name}.telemetry.bin").write_bytes(telemetry.record)
     run = Run(app, telemetry.record if telemetry else None, check.seconds)
     # After a fault or reset, the other checks would only add noise.
     return common(run) or check.func(run), app
@@ -160,12 +167,12 @@ def main():
     if not args.samples:
         listed = json.loads((ROOT / "samples.json").read_text())["samples"]
         for name in listed:
-            if name.startswith("rtos/") and name[5:] not in CHECKS:
+            if not name.startswith("boot/") and name not in map(sample_path, CHECKS):
                 print(f"note: {name} has no check in hil/checks.py")
 
-    image_dir = args.images / "arm64" / "rtos" if args.arch == "arm64" else args.images / "rtos"
+    image_dir = args.images / "arm64" if args.arch == "arm64" else args.images
     names = args.samples or list(CHECKS)
-    images = {name: image_dir / name / f"{name}.img" for name in names}
+    images = {name: image_dir / sample_path(name) / f"{name.split('/')[-1]}.img" for name in names}
     missing = [str(path) for path in images.values() if not path.exists()]
     if missing:
         raise RigError(f"not built: {', '.join(missing)}")

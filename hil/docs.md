@@ -137,7 +137,11 @@ lists what it cannot recover). With an older one, an app that hangs before
 ## Adding a check
 
 Add a function to `checks.py` and an entry in `CHECKS`. `hil.py` prints a note for any
-RTOS sample without one.
+sample without one, other than the boot images. Names without a category are `rtos/`
+samples.
+
+A check normally watches for a fixed time. Give it a `done` pattern to stop as soon as the
+app prints that text; the time is then only a limit.
 
 Search for values, not whole lines. `uart_printf()` sends 31 characters at a time, so
 another core's output can land in the middle of a line, and bytes are dropped when the
