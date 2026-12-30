@@ -15,7 +15,8 @@ from collections import namedtuple
 Run = namedtuple("Run", "app telemetry seconds")
 
 # needs: "telemetry" or "pca9685" if the check is pointless without it
-Check = namedtuple("Check", "func seconds needs", defaults=[None])
+# done:  text that ends the run early; `seconds` is then the time limit
+Check = namedtuple("Check", "func seconds needs done", defaults=[None, None])
 
 RESET_TEXT = re.compile(r"boot: rpitos bootloader|bootstrap: starting")
 FAULT_TEXT = re.compile(r"PC=\S+ A=\S+ S=\S+ K=\S+|EXCEPTION: .*")
@@ -211,6 +212,36 @@ def pwm_fade_demo(run):
     return []
 
 
+# ── Test apps ─────────────────────────────────────────────────────────────────
+
+MEMORY_CASES = ["heap", "churn", "slots", "delete", "owner", "join", "race"]
+
+
+def test_memory(run):
+    app = run.app
+    problems = re.findall(r"FAIL \w+: line \d+", app)[:10]
+    passed = re.findall(r"case (\w+): pass", app)
+    problems += [f"case {name} did not pass" for name in MEMORY_CASES if name not in passed]
+    if not re.search(r"memory: done, 0 failed", app):
+        problems.append("the app did not report that every case passed")
+
+    # One reading at the start, then one after each case.
+    heap = re.findall(r"heap: free (\d+), largest (\d+)", app)
+    if len(heap) != len(MEMORY_CASES) + 1:
+        problems.append(f"{len(heap)} heap readings, expected {len(MEMORY_CASES) + 1}")
+    for name, reading in zip(MEMORY_CASES, heap[1:]):
+        if reading != heap[0]:
+            problems.append(f"after case {name}: {reading[0]} bytes free, largest {reading[1]}; "
+                            f"started with {heap[0][0]} and {heap[0][1]}")
+            break
+
+    # The race case proves nothing if waits never both succeed and time out.
+    race = re.search(r"race: given (\d+), taken (\d+), timeouts (\d+)", app)
+    if race and min(int(n) for n in race.groups()) < 100:
+        problems.append(f"race: too few events to mean anything ({race.group(0)})")
+    return problems
+
+
 # ── Telemetry UART ────────────────────────────────────────────────────────────
 
 HEARTBEAT, TICK_STATE = 0, 2
@@ -258,4 +289,5 @@ CHECKS = {
     "multicore_blink": Check(multicore_blink, 8),
     "multicore_full_demo": Check(multicore_full_demo, 15),
     "pwm_fade_demo": Check(pwm_fade_demo, 5, "pca9685"),
+    "test/memory": Check(test_memory, 60, done=r"memory: done, \d+ failed\r\n"),
 }

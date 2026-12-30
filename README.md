@@ -44,10 +44,11 @@ Every sample also builds for 64-bit (AArch64), tested only in QEMU so far; see
 ## Build
 
 ```bash
-make                          # build every sample in samples.json (3 boot images + 8 RTOS samples)
+make                          # build every sample in samples.json (3 boot images, 8 RTOS samples, 1 test app)
 make SAMPLE=rtos/full_demo    # build one sample -> build/rtos/full_demo/{*.elf,.img,.hex,.list,.map}
 make SAMPLE=boot/bootloader   # build the bootloader image
 make ARCH=arm64               # build every sample for 64-bit -> build/arm64/
+make test                     # run the tests that need no board, on this PC
 make clean                    # rm -rf build/
 ```
 
@@ -99,8 +100,10 @@ source/
 ├── libraries/        tick-based delay, status helpers
 └── samples/
     ├── boot/          bootstrap, bootloader, wiper  (no RTOS)
+    ├── test/          memory  (kernel tests run by hil/)
     └── rtos/          full_demo, heavy_overlap, preemption, mutex_inheritance,
                         software_timer, multicore_blink, multicore_full_demo
+tests/               kernel tests that run on the PC (make test)
 client/              git submodule — Rust workspace: telemetry-protocol (decode) +
                      telemetry-gui (egui desktop app), reads the live telemetry UART
 scripts/             dfu_flash.py (DFU flash + serial terminal), hex_dump.py

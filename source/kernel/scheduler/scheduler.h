@@ -103,6 +103,18 @@ StatusCode scheduler_add_to_blocked_list(TaskControlBlock *tcb, uint64_t wakeup_
 StatusCode scheduler_remove_from_blocked_list(TaskControlBlock *tcb);
 
 /**
+ * @brief Make a blocked task ready, ending any timeout it has. Does nothing if it is already ready or running.
+ * @note Must be called with scheduler_lock() held.
+ */
+void scheduler_wake(TaskControlBlock *tcb);
+
+/**
+ * @brief Take a task off the mutex or semaphore wait list it is in, if any.
+ * @note Must be called with that object's own lock held, not scheduler_lock().
+ */
+void scheduler_remove_from_wait_list(TaskControlBlock *tcb);
+
+/**
  * @brief Load the first ready task's saved context and branch to it. Never returns.
  * @note Defined in source/arch/arm32/startup.s, not scheduler.c.
  */

@@ -36,7 +36,7 @@ DEPS_scheduler      := companion_core interrupts spinlock uart
 DEPS_semaphore      := scheduler spinlock
 DEPS_software_timer := scheduler semaphore task
 DEPS_spinlock       := companion_core
-DEPS_task           := companion_core heap scheduler uart
+DEPS_task           := companion_core heap scheduler spinlock uart
 
 # ── Boot ─────────────────────────────────────────────────────────────────────
 DEPS_boot        := crc emmc uart

@@ -7,6 +7,7 @@
 #   make SAMPLE=rtos/full_demo  — build one specific sample
 #   make SAMPLE=boot/bootloader — build the bootloader
 #   make ARCH=arm64             — same, 64-bit, into build/arm64/
+#   make test                   — run the tests that need no board, on this PC
 #   make clean                  — remove entire build/ tree
 #   make SAMPLE=rtos/full_demo qemu — run a sample in QEMU
 ###############################################################################
@@ -184,7 +185,7 @@ else
 LISTED_SAMPLES := $(shell grep -oE '"[a-z0-9_]+/[a-z0-9_]+"' samples.json | tr -d '"')
 VALID_SAMPLES  := $(filter $(ARCH_SAMPLES),$(LISTED_SAMPLES))
 
-.PHONY: all clean check-samples $(VALID_SAMPLES)
+.PHONY: all clean check-samples test $(VALID_SAMPLES)
 all: $(VALID_SAMPLES)
 
 $(VALID_SAMPLES):
@@ -192,6 +193,15 @@ $(VALID_SAMPLES):
 
 clean:
 	rm -rf build/
+
+# Kernel code that doesn't touch hardware, built with the PC's own compiler.
+HOST_CC ?= gcc
+test:
+	mkdir -p build/tests
+	$(HOST_CC) -std=gnu99 -Wall -Wextra -g -fsanitize=address,undefined -DHEAP_FILL_FREED \
+	  -Itests/heap/stubs -Isource/libraries/status -Isource/kernel/heap \
+	  tests/heap/heap_test.c -o build/tests/heap_test
+	build/tests/heap_test
 
 # Compares sample folders with what `make` would build, so a sample left out of
 # samples.json fails CI instead of being silently skipped.

@@ -90,6 +90,7 @@ StatusCode semaphore_take(Semaphore *smph, int64_t timeout_ms)
     }
 
     semaphore_add_to_blocked_list(smph, cur_tcb);
+    cur_tcb->wait_lock = &smph->lock;
 
     // Lock order: semaphore's own lock (already held) outer, this core's
     // scheduler lock inner — never the reverse, see scheduler_lock()'s doc.
@@ -98,9 +99,8 @@ StatusCode semaphore_take(Semaphore *smph, int64_t timeout_ms)
     if (timeout_ms > 0) {
       scheduler_add_to_blocked_list(cur_tcb, deadline);
     }
-    scheduler_unlock(core_id);
-
     cur_tcb->current_state = TASK_STATE_BLOCKED;
+    scheduler_unlock(core_id);
 #ifdef RTOS_TELEMETRY
     telemetry_report_task_blocked(cur_tcb->task_id, core_id, SYNC_KIND_SEMAPHORE, smph->sync_id);
 #endif
@@ -111,12 +111,14 @@ StatusCode semaphore_take(Semaphore *smph, int64_t timeout_ms)
 
     uint32_t cpsr2 = enter_critical();
     spinlock_acquire(&smph->lock);
+    cur_tcb->wait_lock = NULL;
     if (cur_tcb->wakeup_reason == WAKEUP_REASON_RESOURCE_ACQUIRED) {
       cur_tcb->wakeup_reason = WAKEUP_REASON_NONE;
       spinlock_release(&smph->lock);
       exit_critical(cpsr2);
       return E_OK;
     }
+    scheduler_remove_from_wait_list(cur_tcb);   // timed out
     spinlock_release(&smph->lock);
     exit_critical(cpsr2);
   }
@@ -129,29 +131,15 @@ StatusCode semaphore_give(Semaphore *smph)
 
   if (smph->semaphore_blocked_list.num_items > 0) {
     TaskControlBlock *p_next_tcb = smph->semaphore_blocked_list.head->owner;
-    smph->semaphore_blocked_list.head = smph->semaphore_blocked_list.head->next;
-    if (smph->semaphore_blocked_list.head != NULL) {
-      smph->semaphore_blocked_list.head->prev = NULL;
-    }
-    else {
-      smph->semaphore_blocked_list.list_end = NULL;
-    }
-    smph->semaphore_blocked_list.num_items--;
+    scheduler_remove_from_wait_list(p_next_tcb);
 
     // The waiter may belong to a different core than the one calling
     // semaphore_give() — lock *its* core, not the caller's. Lock order:
     // semaphore's own lock (already held) outer, target core's lock inner.
     uint32_t core_id = p_next_tcb->core_id;
     scheduler_lock(core_id);
-    scheduler_remove_from_blocked_list(p_next_tcb);
-    p_next_tcb->event_list_item.next = NULL;
-    p_next_tcb->event_list_item.prev = NULL;
-    p_next_tcb->event_list_item.container = NULL;
     p_next_tcb->wakeup_reason = WAKEUP_REASON_RESOURCE_ACQUIRED;
-    scheduler_add_to_ready_list(&p_next_tcb);
-#ifdef RTOS_TELEMETRY
-    telemetry_report_task_unblocked(p_next_tcb->task_id, core_id);
-#endif
+    scheduler_wake(p_next_tcb);
     scheduler_unlock(core_id);
   }
   else {
