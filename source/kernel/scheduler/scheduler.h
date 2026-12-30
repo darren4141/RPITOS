@@ -109,6 +109,13 @@ StatusCode scheduler_remove_from_blocked_list(TaskControlBlock *tcb);
 void scheduler_wake(TaskControlBlock *tcb);
 
 /**
+ * @brief Find the waiter to wake next: the highest priority, and of those the longest waiting.
+ * @return NULL if the list is empty.
+ * @note Must be called with the lock of the mutex or semaphore that owns the list held.
+ */
+TaskControlBlock *scheduler_highest_waiter(const List *wait_list);
+
+/**
  * @brief Take a task off the mutex or semaphore wait list it is in, if any.
  * @note Must be called with that object's own lock held, not scheduler_lock().
  */

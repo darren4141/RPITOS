@@ -129,8 +129,8 @@ StatusCode semaphore_give(Semaphore *smph)
   uint32_t cpsr = enter_critical();
   spinlock_acquire(&smph->lock);
 
-  if (smph->semaphore_blocked_list.num_items > 0) {
-    TaskControlBlock *p_next_tcb = smph->semaphore_blocked_list.head->owner;
+  TaskControlBlock *p_next_tcb = scheduler_highest_waiter(&smph->semaphore_blocked_list);
+  if (p_next_tcb != NULL) {
     scheduler_remove_from_wait_list(p_next_tcb);
 
     // The waiter may belong to a different core than the one calling

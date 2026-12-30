@@ -11,6 +11,7 @@
     "rtos/multicore_blink",
     "rtos/multicore_full_demo",
     "rtos/pwm_fade_demo",
-    "test/memory"
+    "test/memory",
+    "test/locks"
   ]
 }

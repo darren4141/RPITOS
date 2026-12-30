@@ -234,13 +234,31 @@ def pwm_fade_demo(run):
 MEMORY_CASES = ["heap", "churn", "slots", "delete", "owner", "join", "race"]
 
 
-def test_memory(run):
-    app = run.app
+LOCKS_CASES = ["sem_order", "mutex_order", "mutex_timeout", "mutex_errors",
+               "boost_drop", "boost_two", "boost_busy", "mutex_race"]
+
+
+def test_cases(app, name, cases):
     problems = re.findall(r"FAIL \w+: line \d+", app)[:10]
     passed = re.findall(r"case (\w+): pass", app)
-    problems += [f"case {name} did not pass" for name in MEMORY_CASES if name not in passed]
-    if not re.search(r"memory: done, 0 failed", app):
+    problems += [f"case {case} did not pass" for case in cases if case not in passed]
+    if not re.search(rf"{name}: done, 0 failed", app):
         problems.append("the app did not report that every case passed")
+    return problems
+
+
+def test_locks(run):
+    problems = test_cases(run.app, "locks", LOCKS_CASES)
+    # As in test/memory, the race must produce both outcomes to mean anything.
+    race = re.search(r"race: locked (\d+), timeouts (\d+)", run.app)
+    if race and min(int(n) for n in race.groups()) < 100:
+        problems.append(f"race: too few events to mean anything ({race.group(0)})")
+    return problems
+
+
+def test_memory(run):
+    app = run.app
+    problems = test_cases(app, "memory", MEMORY_CASES)
 
     # One reading at the start, then one after each case.
     heap = re.findall(r"heap: free (\d+), largest (\d+)", app)
@@ -325,4 +343,5 @@ CHECKS = {
     "pwm_fade_demo": Check(pwm_fade_demo, 5, "pca9685"),
     "test/memory": Check(test_memory, 60, done=r"memory: done, \d+ failed\r\n",
                          board=test_memory_commands),
+    "test/locks": Check(test_locks, 60, done=r"locks: done, \d+ failed\r\n"),
 }

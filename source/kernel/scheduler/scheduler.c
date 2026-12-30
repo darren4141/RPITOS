@@ -428,6 +428,18 @@ void scheduler_wake(TaskControlBlock *tcb)
 }
 
 // Caller must hold the lock of the mutex/semaphore that owns the list.
+TaskControlBlock *scheduler_highest_waiter(const List *wait_list)
+{
+  TaskControlBlock *best = NULL;
+  for (const ListItem *item = wait_list->head; item != NULL; item = item->next) {
+    if ((best == NULL) || (item->owner->priority > best->priority)) {
+      best = item->owner;
+    }
+  }
+  return best;
+}
+
+// Caller must hold the lock of the mutex/semaphore that owns the list.
 void scheduler_remove_from_wait_list(TaskControlBlock *tcb)
 {
   ListItem *item = &tcb->event_list_item;

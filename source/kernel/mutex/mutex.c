@@ -61,6 +61,33 @@ static void mutex_add_to_blocked_list(Mutex *mtx, TaskControlBlock *tcb)
   mtx->mutex_blocked_list.num_items++;
 }
 
+// Sets inherited_priority to the highest priority still waiting.
+static void mutex_update_inherited_priority(Mutex *mtx)
+{
+  const TaskControlBlock *waiter = scheduler_highest_waiter(&mtx->mutex_blocked_list);
+  mtx->inherited_priority = (waiter != NULL) ? waiter->priority : TASK_PRIORITY_IDLE;
+}
+
+// Lowers the owner to what the remaining waiters justify, after one timed out.
+static void mutex_drop_boost(Mutex *mtx)
+{
+  TaskControlBlock *owner = mtx->mutex_owner;
+  mutex_update_inherited_priority(mtx);
+
+  scheduler_lock(owner->core_id);
+  // With several mutexes, the boost may come from another one. See docs.md.
+  if (owner->mutexes_held == 1U) {
+    TaskPriorityLevel priority = owner->base_priority;
+    if (mtx->inherited_priority > priority) {
+      priority = mtx->inherited_priority;
+    }
+    if (owner->priority != priority) {
+      scheduler_change_task_priority(owner, priority);
+    }
+  }
+  scheduler_unlock(owner->core_id);
+}
+
 StatusCode mutex_lock(Mutex *mtx, int64_t timeout_ms)
 {
   uint32_t cpsr = enter_critical();
@@ -80,6 +107,12 @@ StatusCode mutex_lock(Mutex *mtx, int64_t timeout_ms)
 #endif
     exit_critical(cpsr);
     return E_OK;
+  }
+
+  if (mtx->mutex_owner == cur_tcb) {
+    spinlock_release(&mtx->lock);
+    exit_critical(cpsr);
+    return E_INVALID_ARGS;   // it would wait for itself
   }
 
   if (timeout_ms == 0) {
@@ -115,12 +148,13 @@ StatusCode mutex_lock(Mutex *mtx, int64_t timeout_ms)
     if (cur_tcb->priority > mtx->inherited_priority) {
       mtx->inherited_priority = cur_tcb->priority;
     }
-    if (mtx->mutex_owner->priority < mtx->inherited_priority) {
-      uint32_t owner_core = mtx->mutex_owner->core_id;
-      scheduler_lock(owner_core);
-      scheduler_change_task_priority(mtx->mutex_owner, mtx->inherited_priority);
-      scheduler_unlock(owner_core);
+    // Compared under the lock, as another mutex's timeout may be lowering it.
+    TaskControlBlock *owner = mtx->mutex_owner;
+    scheduler_lock(owner->core_id);
+    if (owner->priority < mtx->inherited_priority) {
+      scheduler_change_task_priority(owner, mtx->inherited_priority);
     }
+    scheduler_unlock(owner->core_id);
   }
 
   spinlock_release(&mtx->lock);
@@ -133,90 +167,55 @@ StatusCode mutex_lock(Mutex *mtx, int64_t timeout_ms)
   cur_tcb->wait_lock = NULL;
   scheduler_remove_from_wait_list(cur_tcb);   // still on it only after a timeout
   StatusCode result = (mtx->mutex_owner == cur_tcb) ? E_OK : E_TIMED_OUT;
+  if ((result == E_TIMED_OUT) && mtx->inheritance_enabled) {
+    mutex_drop_boost(mtx);
+  }
   spinlock_release(&mtx->lock);
   exit_critical(cpsr2);
 
   return result;
 }
 
-void mutex_unlock(Mutex *mtx)
+StatusCode mutex_unlock(Mutex *mtx)
 {
   uint32_t cpsr = enter_critical();
   spinlock_acquire(&mtx->lock);
 
-  if (mtx->state != MUTEX_STATE_LOCKED) {
+  TaskControlBlock *holder = scheduler_get_current_task();
+  if ((mtx->state != MUTEX_STATE_LOCKED) || (mtx->mutex_owner != holder)) {
     spinlock_release(&mtx->lock);
     exit_critical(cpsr);
-    return;
+    return E_INVALID_ARGS;
   }
 
-  // mutex_unlock() is only ever called by the owning task on itself, so
-  // holder always belongs to the calling core.
-  TaskControlBlock *holder = mtx->mutex_owner;
-  if (holder != NULL) {
-    holder->mutexes_owned--;
+  // Restore holder priority (FreeRTOS approach: only demote when all
+  // inheritance mutexes have been released). Holder's own core — separate
+  // critical section from next_owner's below (may be a different core).
+  holder->mutexes_owned--;
+  if (mtx->inheritance_enabled) {
+    holder->mutexes_held--;
+    if (holder->mutexes_held == 0 && holder->priority != holder->base_priority) {
+      scheduler_lock(holder->core_id);
+      scheduler_change_task_priority(holder, holder->base_priority);
+      scheduler_unlock(holder->core_id);
+    }
   }
 
-  if (mtx->mutex_blocked_list.num_items == 0) {
-    mtx->mutex_owner        = NULL;
+  TaskControlBlock *next_owner = scheduler_highest_waiter(&mtx->mutex_blocked_list);   // may be on a different core than holder
+  mtx->mutex_owner = next_owner;
+
+  if (next_owner == NULL) {
     mtx->state              = MUTEX_STATE_UNLOCKED;
     mtx->inherited_priority = TASK_PRIORITY_IDLE;
 #ifdef RTOS_TELEMETRY
     telemetry_report_mutex_owner_changed(mtx->sync_id, 0U, 0U, 0U);
 #endif
-
-    if (mtx->inheritance_enabled && holder != NULL) {
-      holder->mutexes_held--;
-      if (holder->mutexes_held == 0 && holder->priority != holder->base_priority) {
-        scheduler_lock(holder->core_id);
-        scheduler_change_task_priority(holder, holder->base_priority);
-        scheduler_unlock(holder->core_id);
-      }
-    }
   } else {
-    // O(n) scan: find the highest-priority waiter (next_owner) and simultaneously
-    // compute the second-highest priority (becomes inherited_priority after transfer).
-    // mtx's own blocked list is protected by mtx->lock (held) — no scheduler
-    // lock needed for the scan itself.
-    ListItem *best       = mtx->mutex_blocked_list.head;
-    ListItem *iter       = best->next;
-    TaskPriorityLevel second_best = TASK_PRIORITY_IDLE;
-
-    while (iter != NULL) {
-      if (iter->owner->priority > best->owner->priority) {
-        if (best->owner->priority > second_best) {
-          second_best = best->owner->priority;
-        }
-        best = iter;
-      } else {
-        if (iter->owner->priority > second_best) {
-          second_best = iter->owner->priority;
-        }
-      }
-      iter = iter->next;
-    }
-
-    TaskControlBlock *next_owner = best->owner;   // may be on a different core than holder
-
     scheduler_remove_from_wait_list(next_owner);
+    mutex_update_inherited_priority(mtx);
 
-    mtx->inherited_priority = second_best;
-
-    // Restore holder priority (FreeRTOS approach: only demote when all
-    // inheritance mutexes have been released). Holder's own core — separate
-    // critical section from next_owner's below (may be a different core).
-    if (mtx->inheritance_enabled && holder != NULL) {
-      holder->mutexes_held--;
-      if (holder->mutexes_held == 0 && holder->priority != holder->base_priority) {
-        scheduler_lock(holder->core_id);
-        scheduler_change_task_priority(holder, holder->base_priority);
-        scheduler_unlock(holder->core_id);
-      }
-    }
-
-    // Transfer ownership. next_owner's own core — boost (if needed) and the
-    // blocked->ready move happen together under one lock/unlock pair.
-    mtx->mutex_owner = next_owner;
+    // next_owner's own core — boost (if needed) and the blocked->ready move
+    // happen together under one lock/unlock pair.
     next_owner->mutexes_owned++;
     scheduler_lock(next_owner->core_id);
     if (mtx->inheritance_enabled) {
@@ -236,4 +235,5 @@ void mutex_unlock(Mutex *mtx)
   spinlock_release(&mtx->lock);
   exit_critical(cpsr);
   scheduler_yield_if_needed();
+  return E_OK;
 }

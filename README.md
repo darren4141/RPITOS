@@ -44,7 +44,7 @@ Every sample also builds for 64-bit (AArch64), tested only in QEMU so far; see
 ## Build
 
 ```bash
-make                          # build every sample in samples.json (3 boot images, 8 RTOS samples, 1 test app)
+make                          # build every sample in samples.json (3 boot images, 8 RTOS samples, 2 test apps)
 make SAMPLE=rtos/full_demo    # build one sample -> build/rtos/full_demo/{*.elf,.img,.hex,.list,.map}
 make SAMPLE=boot/bootloader   # build the bootloader image
 make ARCH=arm64               # build every sample for 64-bit -> build/arm64/
