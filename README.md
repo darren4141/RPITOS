@@ -97,7 +97,8 @@ source/
 ├── boot/             boot, boot_flags, dfu_receive, dfu_trigger
 │                     (boot flags + DFU state machine)
 ├── telemetry/        UART telemetry framer + app-side / boot-side senders
-├── libraries/        tick-based delay, status helpers
+├── libraries/        tick-based delay, status helpers, board_server (commands from the PC)
+                     and frame (its message format)
 └── samples/
     ├── boot/          bootstrap, bootloader, wiper  (no RTOS)
     ├── test/          memory  (kernel tests run by hil/)
@@ -106,7 +107,8 @@ source/
 tests/               kernel tests that run on the PC (make test)
 client/              git submodule — Rust workspace: telemetry-protocol (decode) +
                      telemetry-gui (egui desktop app), reads the live telemetry UART
-scripts/             dfu_flash.py (DFU flash + serial terminal), hex_dump.py
+scripts/             dfu_flash.py (DFU flash + serial terminal), board.py (commands to a
+                     running app), hex_dump.py
 tools/               OpenOCD configs (cm4-jtag.cfg, ft2232h.cfg), make_fw_image.py
 ```
 

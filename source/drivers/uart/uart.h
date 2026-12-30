@@ -196,6 +196,18 @@ void uart_channel_send_byte(uint8_t channel, uint8_t byte);
 void uart_send_byte(uint8_t byte);
 
 /**
+ * @brief Queue bytes on the print UART in one piece, or not at all. Zero bytes are allowed.
+ * @return E_RESOURCE_EXHAUSTED if the buffer has too little room, E_NOT_INITIALIZED before uart_task_start().
+ */
+StatusCode uart_send_bytes(const uint8_t *data, uint32_t len);
+
+/**
+ * @brief Wait until everything queued on the print UART has been sent.
+ * @return E_TIMED_OUT after timeout_ms, for example because other tasks keep printing.
+ */
+StatusCode uart_flush(uint32_t timeout_ms);
+
+/**
  * @brief TX-complete handler for the UART DMA channel.
  * @note Called from _irq_handler on DMA TX completion.
  */

@@ -195,13 +195,17 @@ clean:
 	rm -rf build/
 
 # Kernel code that doesn't touch hardware, built with the PC's own compiler.
-HOST_CC ?= gcc
+HOST_CC     ?= gcc
+HOST_CFLAGS := -std=gnu99 -Wall -Wextra -g -fsanitize=address,undefined
 test:
 	mkdir -p build/tests
-	$(HOST_CC) -std=gnu99 -Wall -Wextra -g -fsanitize=address,undefined -DHEAP_FILL_FREED \
+	$(HOST_CC) $(HOST_CFLAGS) -DHEAP_FILL_FREED \
 	  -Itests/heap/stubs -Isource/libraries/status -Isource/kernel/heap \
 	  tests/heap/heap_test.c -o build/tests/heap_test
 	build/tests/heap_test
+	$(HOST_CC) $(HOST_CFLAGS) -Isource/libraries/status -Isource/libraries/frame -Isource/drivers/crc \
+	  tests/frame/frame_tool.c source/libraries/frame/frame.c -o build/tests/frame_tool
+	python3 tests/frame/frame_test.py build/tests/frame_tool
 
 # Compares sample folders with what `make` would build, so a sample left out of
 # samples.json fails CI instead of being silently skipped.

@@ -323,6 +323,8 @@ void uart_rx_irq_enable(UartRxHandler handler)
 void uart_rx_irq_handler(void)
 {
   PL011Regs *regs = uart_hw_table[s_buffered_channel].regs;
+  // Cleared before draining, so a byte arriving meanwhile interrupts again.
+  regs->ICR = ICR_RXIC | ICR_RTIC;
   while (!(regs->FR & FR_RXFE)) {
     uint8_t b = (uint8_t)(regs->DR & 0xFF);
     dfu_trigger_feed_isr(b);   // always watch for the DFU recovery key
@@ -330,7 +332,6 @@ void uart_rx_irq_handler(void)
       uart_rx_handler(b);
     }
   }
-  regs->ICR = ICR_RXIC | ICR_RTIC;   // clear the RX + timeout latches
 }
 
 static void uart_tx_task(void *params)
@@ -461,6 +462,41 @@ void uart_channel_send_byte(uint8_t channel, uint8_t byte)
 void uart_send_byte(uint8_t byte)
 {
   uart_channel_send_byte(UART_CHANNEL_PRINT, byte);
+}
+
+StatusCode uart_send_bytes(const uint8_t *data, uint32_t len)
+{
+  if (!uart_task_started || (s_buffered_channel != UART_CHANNEL_PRINT)) {
+    return E_NOT_INITIALIZED;
+  }
+
+  uint32_t cpsr = enter_critical();
+  spinlock_acquire(&uart_buf_lock);
+  uint32_t used = (uint32_t)(p_uart_buf_right - p_uart_buf_left + UART_BUFFER_SIZE) % UART_BUFFER_SIZE;
+  bool fits = len < (UART_BUFFER_SIZE - used);
+  for (uint32_t i = 0; fits && (i < len); i++) {
+    uart_channel_tx(UART_CHANNEL_PRINT, data[i]);
+  }
+  spinlock_release(&uart_buf_lock);
+  exit_critical(cpsr);
+
+  if (!fits) {
+    return E_RESOURCE_EXHAUSTED;
+  }
+  semaphore_give(&uart_data_ready);
+  return E_OK;
+}
+
+StatusCode uart_flush(uint32_t timeout_ms)
+{
+  for (uint32_t ms = 0; p_uart_buf_right != p_uart_buf_left; ms++) {
+    if (ms >= timeout_ms) {
+      return E_TIMED_OUT;
+    }
+    task_delay_ms(1U);
+  }
+  uart_channel_drain(UART_CHANNEL_PRINT);
+  return E_OK;
 }
 
 void uart_channel_print(uint8_t channel, const char *str)

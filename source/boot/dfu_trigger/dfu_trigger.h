@@ -39,6 +39,11 @@ int dfu_trigger_feed(uint8_t byte);
 void dfu_trigger_feed_isr(uint8_t byte);
 
 /**
+ * @brief Reboot into the bootloader's update mode, as if the trigger key had arrived.
+ */
+void dfu_trigger_request(void);
+
+/**
  * @brief Create the semaphore-blocked task that performs the reboot in task context once the trigger fires.
  * @note Called unconditionally from scheduler_init() (scheduler.c) — do NOT
  * call this from main() as well, it would create a second, orphaned reboot task.
