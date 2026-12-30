@@ -1,7 +1,7 @@
-# board_server
+# command_server
 
-Lets the host ask a running app about itself, over the console UART. Add `board_server`
-to a sample's `config.mk` and call `board_server_start("name")`. From the PC:
+Lets the host ask a running app about itself, over the console UART. Add `command_server`
+to a sample's `config.mk` and call `command_server_start("name")`. From the PC:
 
 ```
 python scripts/board.py COM3 stats

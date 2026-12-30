@@ -1,5 +1,5 @@
 #include "arch.h"
-#include "board_server.h"
+#include "command_server.h"
 #include "companion_core.h"
 #include "gentimer.h"
 #include "gic.h"
@@ -441,7 +441,7 @@ void kmain(void)
 
   scheduler_init(0, &clk_freq, hz, &tick_count);
   uart_task_start();
-  board_server_start("memory");
+  command_server_start("memory");
 
   TaskControlBlock *tcb;
   task_create(runner_task, 2048, RUNNER_PRIORITY, NULL, "runner", &tcb);

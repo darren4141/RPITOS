@@ -143,7 +143,7 @@ samples.
 A check normally watches for a fixed time. Give it a `done` pattern to stop as soon as the
 app prints that text; the time is then only a limit.
 
-If the app includes `board_server`, a `board` function can also send it commands
+If the app includes `command_server`, a `board` function can also send it commands
 (`scripts/board.py`). It runs after the other checks pass, because answering takes CPU
 time that would disturb them.
 

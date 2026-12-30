@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Send commands to a running app that includes board_server.
+"""Send commands to a running app that includes command_server.
 
     python scripts/board.py COM3 ping
     python scripts/board.py COM3 stats
@@ -17,7 +17,7 @@ import sys
 import time
 import zlib
 
-# Keep in sync with source/libraries/board_server/board_server.h
+# Keep in sync with source/libraries/command_server/command_server.h
 CMD_PING, CMD_STATS, CMD_RESET = 0x01, 0x02, 0x03
 ANSWER = 0x80
 ERRORS = {1: "unknown command", 2: "wrong length", 3: "invalid value"}
@@ -90,7 +90,7 @@ class Board:
                 if answer[0]:
                     raise BoardError(ERRORS.get(answer[0], f"error {answer[0]}"))
                 return answer[1:]
-        raise BoardError("no answer; does this app include board_server?")
+        raise BoardError("no answer; does this app include command_server?")
 
     def _wait(self, cmd, timeout):
         received = b""

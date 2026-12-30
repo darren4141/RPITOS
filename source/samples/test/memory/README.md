@@ -22,7 +22,7 @@ memory: done, 0 failed
 | `join` | Join timeouts, joining ended tasks, invalid arguments |
 | `race` | Core 1 gives a semaphore just as waits on core 0 time out; no count may be lost |
 
-Afterwards the host asks for the heap usage through `board_server`, compares it with the
+Afterwards the host asks for the heap usage through `command_server`, compares it with the
 last printed line, and resets the board.
 
 A failed check prints `FAIL <case>: line <n>`, with the line in `main.c`.

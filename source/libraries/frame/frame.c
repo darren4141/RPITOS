@@ -4,7 +4,7 @@
 
 #define MAX_RAW (FRAME_MAX_DATA + 6U)   // SEQ, CMD, data, CRC
 
-static uint32_t checksum(const uint8_t *data, uint32_t len)
+static uint32_t frame_checksum(const uint8_t *data, uint32_t len)
 {
   CRC32 crc;
   crc32_start(&crc);
@@ -25,7 +25,7 @@ uint32_t frame_encode(const Frame *frame, uint8_t *out)
   for (uint32_t i = 0; i < frame->len; i++) {
     raw[len++] = frame->data[i];
   }
-  uint32_t crc = checksum(raw, len);
+  uint32_t crc = frame_checksum(raw, len);
   for (uint32_t i = 0; i < 4U; i++) {
     raw[len++] = (uint8_t)(crc >> (8U * i));
   }
@@ -79,7 +79,7 @@ StatusCode frame_decode(const uint8_t *encoded, uint32_t len, Frame *frame)
   uint32_t body = raw_len - 4U;
   uint32_t crc = (uint32_t)raw[body] | ((uint32_t)raw[body + 1U] << 8)
                  | ((uint32_t)raw[body + 2U] << 16) | ((uint32_t)raw[body + 3U] << 24);
-  if (crc != checksum(raw, body)) {
+  if (crc != frame_checksum(raw, body)) {
     return E_CRC;
   }
 

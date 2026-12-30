@@ -48,5 +48,5 @@ DEPS_dfu_trigger := boot_flags reset semaphore task uart
 endif
 
 # ── Libraries ────────────────────────────────────────────────────────────────
-DEPS_board_server := crc dfu_trigger frame heap reset scheduler semaphore task uart
+DEPS_command_server := crc dfu_trigger frame heap reset scheduler semaphore task uart
 DEPS_frame        := crc

@@ -97,7 +97,7 @@ source/
 ├── boot/             boot, boot_flags, dfu_receive, dfu_trigger
 │                     (boot flags + DFU state machine)
 ├── telemetry/        UART telemetry framer + app-side / boot-side senders
-├── libraries/        tick-based delay, status helpers, board_server (commands from the PC)
+├── libraries/        tick-based delay, status helpers, command_server (commands from the PC)
                      and frame (its message format)
 └── samples/
     ├── boot/          bootstrap, bootloader, wiper  (no RTOS)
