@@ -46,6 +46,7 @@ StatusCode mutex_set_inheritance(Mutex *mtx, uint8_t enable);
  * @brief Lock the mutex, blocking up to timeout_ms. Boosts the owner's priority if inheritance is enabled and the caller is higher priority.
  * @note Safe to call from a task on any core, including when the current
  * owner belongs to a different core than the caller.
+ * @return E_TIMED_OUT if it stayed locked, E_INVALID_ARGS if the caller already owns it.
  */
 StatusCode mutex_lock(Mutex *mtx, int64_t timeout_ms);
 
@@ -54,7 +55,8 @@ StatusCode mutex_lock(Mutex *mtx, int64_t timeout_ms);
  * @note Safe to call even when the waiter being woken belongs to a
  * different core than the caller — it's placed back on its own core's
  * ready list.
+ * @return E_INVALID_ARGS if the caller doesn't own it; nothing changes.
  */
-void mutex_unlock(Mutex *mtx);
+StatusCode mutex_unlock(Mutex *mtx);
 
 #endif

@@ -49,7 +49,7 @@ void semaphore_init_with_parent(Semaphore *smph, uint32_t max_count, uint32_t in
 StatusCode semaphore_take(Semaphore *smph, int64_t timeout_ms);
 
 /**
- * @brief Give one count back, waking the longest-waiting blocked task if any.
+ * @brief Give one count back, waking the highest-priority waiter if any (the longest-waiting of equals).
  * @note Safe to call from any core, including one with no scheduler of its
  * own — the woken task is correctly placed back on its own core's ready
  * list regardless of which core called this.
