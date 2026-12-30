@@ -9,7 +9,7 @@ Actions, or by hand over SSH.
 | `hil.py` | Flashes, records and reports. Uses `scripts/dfu_flash.py` for the transfer |
 | `checks.py` | What each sample's output must look like |
 | `setup.sh` | Prepares a Linux laptop |
-| `../.github/workflows/hil.yml` | Builds on GitHub's machines, tests on the laptop |
+| `../.github/workflows/hil.yml` | Builds and tests on the laptop |
 
 ## Wiring
 
@@ -62,7 +62,22 @@ number `0001`. Moving an adapter to another socket means running step 2 again.
 ## Setting up a Windows laptop
 
 Install Python 3.12 for all users, pyserial (`py -m pip install pyserial`, as
-administrator) and the CP210x driver. Then create `C:\ProgramData\rpitos-hil.ini`:
+administrator) and the CP210x driver.
+
+Then install the build tools:
+
+- [Git for Windows](https://gitforwindows.org), which includes the Bash the build runs in.
+- `make.exe` from the [xPack Windows Build Tools](https://github.com/xpack-dev-tools/windows-build-tools-xpack/releases).
+  Copy only that file: the package's own `sh.exe` would get in the way of Git's.
+- [Arm GNU Toolchain](https://developer.arm.com/downloads/-/arm-gnu-toolchain-downloads)
+  13.3.Rel1, `aarch64-none-linux-gnu` for Windows. In its `bin` folder, copy
+  `aarch64-none-linux-gnu-gcc.exe` to `aarch64-linux-gnu-gcc.exe`, the name the Makefile
+  uses. Do the same for `as`, `ld`, `objcopy` and `objdump`.
+
+Add the folders of `make.exe` and the compiler to the system `Path`, then restart the
+laptop. Build in Git Bash with `make ARCH=arm64`.
+
+Create `C:\ProgramData\rpitos-hil.ini`:
 
 ```ini
 [rig]
@@ -77,7 +92,6 @@ Windows Update can still restart the laptop during a test.
 ## Using it over SSH
 
 These commands are for a Linux laptop.
-
 
 From the development PC, once (use `ssh-keygen` first if there is no key yet):
 
@@ -137,21 +151,20 @@ administrator PowerShell. This replaces steps 3 and 4; the service runs as the l
 .\config.cmd --url https://github.com/darren4141/RPITOS --token TOKEN_FROM_THE_PAGE --labels rpitos-hil --runasservice --unattended
 ```
 
-Every push then builds on GitHub and tests on the board, and the result shows on the
-commit and its pull request.
+Every push then builds the 64-bit images on the laptop and tests them on the board. The
+result shows on the commit and its pull request.
 
 ## Blocking merges on a failed test
 
 Once `hil.yml` is on `master` and has passed there, open Settings > Rules > Rulesets, edit
-the rule for `master`, and add `hil-build` and `hil-board` to its required status checks.
+the rule for `master`, and add `hil` to its required status checks.
 
-- Add both. GitHub counts a skipped job as passed, and `hil-board` is skipped when
-  `hil-build` fails.
-- Don't add them before `hil.yml` is on `master`: branches without the file never
-  report the checks, so they could not merge.
+- Keep `build-samples` required too. It builds both architectures on GitHub's machines.
+- Don't add `hil` before `hil.yml` is on `master`: branches without the file never
+  report the check, so they could not merge.
 - If the laptop is off, merging waits. A job that waits a day is cancelled.
 - The test runs the branch as pushed, not the result of merging it.
-- Pull requests from forks never get these checks, so push their commits to a branch here
+- Pull requests from forks never get this check, so push their commits to a branch here
   after reviewing them.
 
 ## Security
