@@ -15,7 +15,7 @@ static TaskControlBlock tcb_pool[COMPANION_CORE_MAX_CORES][MAX_NUM_TASKS];
 
 // Frees the stacks and slots of this core's ended tasks. A task can't do this
 // for itself: it is still running on that stack.
-static void reclaim_ended_tasks(void)
+static void task_reclaim_ended(void)
 {
   TaskControlBlock *pool = tcb_pool[companion_core_id()];
 
@@ -34,8 +34,8 @@ static void reclaim_ended_tasks(void)
   }
 }
 
-// Takes a free slot for `stack`. READY keeps reclaim_ended_tasks() away from it.
-static TaskControlBlock *claim_slot(uint32_t core_id, StackType_t *stack)
+// Takes a free slot for `stack`. READY keeps task_reclaim_ended() away from it.
+static TaskControlBlock *task_claim_slot(uint32_t core_id, StackType_t *stack)
 {
   TaskControlBlock *tcb = NULL;
 
@@ -61,7 +61,7 @@ StatusCode task_create(TaskFunction task_function, uint16_t stack_depth, TaskPri
     priority = NUM_TASK_PRIORITIES - 1;
   }
 
-  reclaim_ended_tasks();
+  task_reclaim_ended();
 
   StackType_t *stack = heap_malloc(sizeof(StackType_t) * stack_depth);
   if (stack == NULL) {
@@ -73,7 +73,7 @@ StatusCode task_create(TaskFunction task_function, uint16_t stack_depth, TaskPri
     stack[i] = TASK_WATERMARK;
   }
 
-  TaskControlBlock *tcb = claim_slot(core_id, stack);
+  TaskControlBlock *tcb = task_claim_slot(core_id, stack);
   if (tcb == NULL) {
     heap_free(stack);
     return E_RESOURCE_EXHAUSTED;
@@ -127,7 +127,7 @@ StatusCode task_create(TaskFunction task_function, uint16_t stack_depth, TaskPri
 
 // Takes a task off the scheduler's lists for good, and wakes whoever is joining
 // it. Caller must have IRQs masked.
-static void retire(TaskControlBlock *task, TaskState final_state)
+static void task_retire(TaskControlBlock *task, TaskState final_state)
 {
   scheduler_lock(task->core_id);
   scheduler_remove_from_ready_list(&task);
@@ -154,14 +154,14 @@ void task_exit(void)
 
   // IRQs stay masked until another task runs, so nothing frees this stack early.
   enter_critical();
-  retire(self, final_state);
+  task_retire(self, final_state);
   arch_yield();
   for ( ; ; ) {
   }
 }
 
 // Join and delete only work on tasks from the calling core's pool.
-static StatusCode check_task(const TaskControlBlock *task)
+static StatusCode task_check(const TaskControlBlock *task)
 {
   const TaskControlBlock *pool = tcb_pool[companion_core_id()];
 
@@ -174,14 +174,14 @@ static StatusCode check_task(const TaskControlBlock *task)
   return E_OK;
 }
 
-static bool has_ended(const TaskControlBlock *task)
+static bool task_has_ended(const TaskControlBlock *task)
 {
   return (task->stack_base == NULL) || (task->current_state == TASK_STATE_DELETED);
 }
 
 StatusCode task_join(TaskControlBlock *task, int64_t timeout_ms)
 {
-  StatusCode ret = check_task(task);
+  StatusCode ret = task_check(task);
   if (ret != E_OK) {
     return ret;
   }
@@ -189,7 +189,7 @@ StatusCode task_join(TaskControlBlock *task, int64_t timeout_ms)
   TaskControlBlock *self = scheduler_get_current_task();
 
   uint32_t cpsr = enter_critical();
-  if (!has_ended(task)) {
+  if (!task_has_ended(task)) {
     if ((timeout_ms == 0) || (task->joiner != NULL)) {
       ret = (timeout_ms == 0) ? E_TIMED_OUT : E_BUSY;
       exit_critical(cpsr);
@@ -222,20 +222,20 @@ StatusCode task_join(TaskControlBlock *task, int64_t timeout_ms)
   exit_critical(cpsr);
 
   if (ret == E_OK) {
-    reclaim_ended_tasks();
+    task_reclaim_ended();
   }
   return ret;
 }
 
 StatusCode task_delete(TaskControlBlock *task)
 {
-  StatusCode ret = check_task(task);
+  StatusCode ret = task_check(task);
   if (ret != E_OK) {
     return ret;
   }
 
   uint32_t cpsr = enter_critical();
-  if (!has_ended(task)) {
+  if (!task_has_ended(task)) {
     // Holding this lock stops another core from waking the task meanwhile.
     Spinlock *wait_lock = task->wait_lock;
     if (wait_lock != NULL) {
@@ -253,7 +253,7 @@ StatusCode task_delete(TaskControlBlock *task)
           other->joiner = NULL;
         }
       }
-      retire(task, TASK_STATE_DELETED);
+      task_retire(task, TASK_STATE_DELETED);
     }
 
     if (wait_lock != NULL) {
@@ -263,7 +263,7 @@ StatusCode task_delete(TaskControlBlock *task)
   exit_critical(cpsr);
 
   if (ret == E_OK) {
-    reclaim_ended_tasks();
+    task_reclaim_ended();
     scheduler_yield_if_needed();
   }
   return ret;
