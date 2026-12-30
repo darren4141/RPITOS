@@ -63,7 +63,7 @@ core, not necessarily their own, which is what makes it safe for
 task that lives on a different core's ready list. `Semaphore`/`Mutex` each
 carry their own separate `Spinlock` too (they aren't owned by any one core —
 their waiters can belong to different cores). `heap.c` owns one guarding the
-bump allocator against concurrent `heap_malloc()` calls from different
+block list against concurrent `heap_malloc()` calls from different
 cores' `task_create()`. `uart.c` owns one (`uart_buf_lock`) guarding the
 ring-buffer reserve-a-slot-and-write step in `uart_tx()`, so
 `uart_send_byte()`/`uart_print()`/`uart_printf()` are safe to call from any
