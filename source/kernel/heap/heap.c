@@ -32,7 +32,7 @@ static bool heap_ready;
 // Guards everything above: tasks on any core allocate and free
 static Spinlock heap_lock;
 
-static uint32_t lock_heap(void)
+static uint32_t heap_lock_acquire(void)
 {
   uint32_t cpsr = enter_critical();
   spinlock_acquire(&heap_lock);
@@ -49,7 +49,7 @@ static uint32_t lock_heap(void)
   return cpsr;
 }
 
-static void unlock_heap(uint32_t cpsr)
+static void heap_lock_release(uint32_t cpsr)
 {
   spinlock_release(&heap_lock);
   exit_critical(cpsr);
@@ -62,7 +62,7 @@ void *heap_malloc(uint32_t size)
   }
   size = (size + sizeof(Block) + HEAP_ALIGN - 1U) & ~(HEAP_ALIGN - 1U);
 
-  uint32_t cpsr = lock_heap();
+  uint32_t cpsr = heap_lock_acquire();
 
   // Smallest block that fits, so large ones stay whole
   Block **best = NULL;
@@ -75,7 +75,7 @@ void *heap_malloc(uint32_t size)
     }
   }
   if (best == NULL) {
-    unlock_heap(cpsr);
+    heap_lock_release(cpsr);
     return NULL;
   }
 
@@ -100,12 +100,12 @@ void *heap_malloc(uint32_t size)
     lowest_free_bytes = free_bytes;
   }
 
-  unlock_heap(cpsr);
+  heap_lock_release(cpsr);
   return block + 1;
 }
 
 // Joins a free block with the free one after it, if they touch.
-static void merge_with_next(Block *block)
+static void heap_merge_with_next(Block *block)
 {
   Block *next = block->next;
   if ((next != NULL) && (((uint8_t *)block + block->size) == (uint8_t *)next)) {
@@ -114,7 +114,7 @@ static void merge_with_next(Block *block)
   }
 }
 
-static bool header_is_valid(const Block *block)
+static bool heap_header_is_valid(const Block *block)
 {
   uint32_t offset = (uint32_t)((const uint8_t *)block - heap);
   return (block->marker == BLOCK_USED)
@@ -137,10 +137,10 @@ StatusCode heap_free(void *ptr)
   }
 
   Block *block = (Block *)ptr - 1;
-  uint32_t cpsr = lock_heap();
+  uint32_t cpsr = heap_lock_acquire();
 
-  if (!header_is_valid(block)) {
-    unlock_heap(cpsr);
+  if (!heap_header_is_valid(block)) {
+    heap_lock_release(cpsr);
     return E_CORRUPTED;
   }
 
@@ -169,18 +169,18 @@ StatusCode heap_free(void *ptr)
     free_list = block;
   }
 
-  merge_with_next(block);
+  heap_merge_with_next(block);
   if (prev != NULL) {
-    merge_with_next(prev);
+    heap_merge_with_next(prev);
   }
 
-  unlock_heap(cpsr);
+  heap_lock_release(cpsr);
   return E_OK;
 }
 
 void heap_get_stats(HeapStats *stats)
 {
-  uint32_t cpsr = lock_heap();
+  uint32_t cpsr = heap_lock_acquire();
 
   uint32_t largest = 0U;
   for (const Block *block = free_list; block != NULL; block = block->next) {
@@ -195,5 +195,5 @@ void heap_get_stats(HeapStats *stats)
   stats->largest_free = (largest > 0U) ? (largest - sizeof(Block)) : 0U;
   stats->used_blocks = used_blocks;
 
-  unlock_heap(cpsr);
+  heap_lock_release(cpsr);
 }

@@ -1,4 +1,5 @@
 #include "arch.h"
+#include "command_server.h"
 #include "boot_flags.h"
 #include "delay.h"
 #include "dfu_trigger.h"
@@ -192,6 +193,7 @@ void kmain(void)
   // no per-app call needed. See dfu_trigger.h.
   dma_selftest(7);
   uart_task_start();
+  command_server_start("full_demo");
   software_timer_init();
   software_timer_start();
 

@@ -143,6 +143,10 @@ samples.
 A check normally watches for a fixed time. Give it a `done` pattern to stop as soon as the
 app prints that text; the time is then only a limit.
 
+If the app includes `command_server`, a `board` function can also send it commands
+(`scripts/board.py`). It runs after the other checks pass, because answering takes CPU
+time that would disturb them.
+
 Search for values, not whole lines. `uart_printf()` sends 31 characters at a time, so
 another core's output can land in the middle of a line, and bytes are dropped when the
 transmit buffer is full. `preemption` does that on purpose.

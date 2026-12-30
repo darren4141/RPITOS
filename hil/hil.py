@@ -28,6 +28,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 sys.dont_write_bytecode = True   # keep __pycache__ out of the repo
 
 import dfu_flash  # noqa: E402
+from board import Board, BoardError  # noqa: E402
 from checks import CHECKS, RESET_TEXT, Run, common  # noqa: E402
 
 CONFIG = r"C:\ProgramData\rpitos-hil.ini" if os.name == "nt" else "/etc/rpitos-hil.ini"
@@ -91,6 +92,25 @@ def flash(console, image, log):
     raise RigError("could not flash the board; it may need a power cycle (see docs.md)")
 
 
+def app_output(console):
+    """The app's text since this update, without answers to commands."""
+    # The previous app's output is in the record too.
+    app = console.text().rpartition(DFU_DONE)[2].partition(APP_STARTED)[2]
+    return re.sub("\0[^\0]*\0", "", app)
+
+
+def send_commands(check, console):
+    def app_text():
+        if console.in_waiting:
+            console.read(console.in_waiting)
+        return app_output(console).rpartition("\n")[0] + "\n"
+
+    try:
+        return check(Board(console), app_text)
+    except BoardError as e:
+        return [f"command failed: {e}"]
+
+
 def watch(console, telemetry, seconds, done=None):
     """Collect output until the app has run for `seconds`, prints `done`, or resets."""
     if telemetry:
@@ -102,8 +122,7 @@ def watch(console, telemetry, seconds, done=None):
         for port in (console, telemetry):
             if port and port.in_waiting:
                 port.read(port.in_waiting)
-        # The previous app's output is in the record too, so start at this update.
-        app = console.text().rpartition(DFU_DONE)[2].partition(APP_STARTED)[2]
+        app = app_output(console)
         if app and not started:
             started = True
             deadline = time.monotonic() + seconds
@@ -124,13 +143,16 @@ def run_check(name, image, console, telemetry, log_dir):
         with open(log_dir / f"{log_name}.flash.log", "w", encoding="utf-8") as log:
             flash(console, image, log)
         app = watch(console, telemetry, check.seconds, check.done)
+        run = Run(app, telemetry.record if telemetry else None, check.seconds)
+        # After a fault or reset, the other checks would only add noise.
+        problems = common(run) or check.func(run)
+        if check.board and not problems:
+            problems = send_commands(check.board, console)
     finally:
         (log_dir / f"{log_name}.console.log").write_bytes(console.record)
         if telemetry:
             (log_dir / f"{log_name}.telemetry.bin").write_bytes(telemetry.record)
-    run = Run(app, telemetry.record if telemetry else None, check.seconds)
-    # After a fault or reset, the other checks would only add noise.
-    return common(run) or check.func(run), app
+    return problems, app
 
 
 def read_config():

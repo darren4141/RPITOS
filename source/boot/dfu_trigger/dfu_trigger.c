@@ -43,6 +43,11 @@ void dfu_trigger_feed_isr(uint8_t byte)
   }
 }
 
+void dfu_trigger_request(void)
+{
+  semaphore_give(&dfu_semaphore);
+}
+
 // Blocks with zero CPU cost until the trigger fires, then reboots into the
 // bootloader from SVC/task context (runs on its own task stack, not .stacks).
 static void dfu_reboot_task(void *params)

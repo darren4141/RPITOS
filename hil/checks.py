@@ -6,6 +6,7 @@ See docs.md for why checks search for values instead of whole lines.
 
 import re
 import struct
+import time
 import zlib
 from collections import namedtuple
 
@@ -16,7 +17,9 @@ Run = namedtuple("Run", "app telemetry seconds")
 
 # needs: "telemetry" or "pca9685" if the check is pointless without it
 # done:  text that ends the run early; `seconds` is then the time limit
-Check = namedtuple("Check", "func seconds needs done", defaults=[None, None])
+# board: extra check that sends commands, run only if everything else passed. Gets a
+#        Board and a function returning the app's text so far, without the answers
+Check = namedtuple("Check", "func seconds needs done board", defaults=[None, None, None])
 
 RESET_TEXT = re.compile(r"boot: rpitos bootloader|bootstrap: starting")
 FAULT_TEXT = re.compile(r"PC=\S+ A=\S+ S=\S+ K=\S+|EXCEPTION: .*")
@@ -83,6 +86,20 @@ def full_demo(run):
     if "dma: selftest OK" not in run.app:
         problems.append("DMA self-test did not pass")
     return problems
+
+
+def full_demo_commands(board, app_text):
+    """Commands are answered while the app prints, and don't disturb its output."""
+    if board.ping() != {"protocol": 1, "app": "full_demo"}:
+        return [f"ping: got {board.ping()}"]
+    uptimes = [board.stats()["uptime_ms"] for _ in range(100)]
+    problems = []
+    if any(b <= a for a, b in zip(uptimes, uptimes[1:])):
+        problems.append("stats: uptime did not increase")
+    if board.retries > 5:
+        problems.append(f"commands: {board.retries} of 101 had to be sent again")
+    time.sleep(1)
+    return problems + full_demo(Run(app_text(), None, 10))
 
 
 def preemption(run):
@@ -242,6 +259,23 @@ def test_memory(run):
     return problems
 
 
+def test_memory_commands(board, app_text):
+    stats = board.stats()
+    printed = re.findall(r"heap: free (\d+), largest (\d+), lowest (\d+)", app_text())[-1]
+    asked = tuple(str(stats[key]) for key in ("free", "largest_free", "lowest_free"))
+    if asked != printed:
+        return [f"stats: heap free, largest, lowest are {asked}, but the app printed {printed}"]
+
+    # The app's banner comes back once it has restarted.
+    board.reset()
+    deadline = time.monotonic() + 10
+    while app_text().count("=== test/memory ===") < 2:
+        if time.monotonic() > deadline:
+            return ["reset: the app did not start again"]
+        time.sleep(0.05)
+    return []
+
+
 # ── Telemetry UART ────────────────────────────────────────────────────────────
 
 HEARTBEAT, TICK_STATE = 0, 2
@@ -281,7 +315,7 @@ def telemetry(data, seconds):
 
 
 CHECKS = {
-    "full_demo": Check(full_demo, 10),
+    "full_demo": Check(full_demo, 10, board=full_demo_commands),
     "heavy_overlap": Check(queue_and_semaphore, 10),
     "preemption": Check(preemption, 8),
     "mutex_inheritance": Check(mutex_inheritance, 10),
@@ -289,5 +323,6 @@ CHECKS = {
     "multicore_blink": Check(multicore_blink, 8),
     "multicore_full_demo": Check(multicore_full_demo, 15),
     "pwm_fade_demo": Check(pwm_fade_demo, 5, "pca9685"),
-    "test/memory": Check(test_memory, 60, done=r"memory: done, \d+ failed\r\n"),
+    "test/memory": Check(test_memory, 60, done=r"memory: done, \d+ failed\r\n",
+                         board=test_memory_commands),
 }

@@ -46,3 +46,7 @@ DEPS_dfu_receive := boot boot_flags crc dfu_trigger emmc uart watchdog
 ifeq ($(filter -DUART_MINIMAL,$(SAMPLE_EXTRA_CFLAGS)),)
 DEPS_dfu_trigger := boot_flags reset semaphore task uart
 endif
+
+# ── Libraries ────────────────────────────────────────────────────────────────
+DEPS_command_server := crc dfu_trigger frame heap reset scheduler semaphore task uart
+DEPS_frame        := crc
