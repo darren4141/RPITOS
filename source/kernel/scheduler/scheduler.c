@@ -109,6 +109,7 @@ StatusCode scheduler_init(uint32_t core_id, volatile uint32_t *p_clk_freq, uint3
   core->idle_tcb.priority = TASK_PRIORITY_IDLE;
   core->idle_tcb.base_priority = TASK_PRIORITY_IDLE;
   core->idle_tcb.mutexes_held = 0;
+  core->idle_tcb.mutexes_owned = 0;
   core->idle_tcb.current_state = TASK_STATE_READY;
   core->idle_tcb.wakeup_time = 0U;
   core->idle_tcb.wakeup_reason = WAKEUP_REASON_NONE;
@@ -411,6 +412,51 @@ StatusCode scheduler_remove_from_blocked_list(TaskControlBlock *tcb)
   return E_OK;
 }
 
+// Caller must hold scheduler_lock(tcb->core_id).
+void scheduler_wake(TaskControlBlock *tcb)
+{
+  // A waiter that timed out is ready already, but stays on the wait list until it runs.
+  if (tcb->current_state != TASK_STATE_BLOCKED) {
+    return;
+  }
+
+  scheduler_remove_from_blocked_list(tcb);
+  scheduler_add_to_ready_list(&tcb);
+#ifdef RTOS_TELEMETRY
+  telemetry_report_task_unblocked(tcb->task_id, tcb->core_id);
+#endif
+}
+
+// Caller must hold the lock of the mutex/semaphore that owns the list.
+void scheduler_remove_from_wait_list(TaskControlBlock *tcb)
+{
+  ListItem *item = &tcb->event_list_item;
+  List *list = item->container;
+
+  if (list == NULL) {
+    return;
+  }
+
+  if (item->prev != NULL) {
+    item->prev->next = item->next;
+  }
+  else {
+    list->head = item->next;
+  }
+
+  if (item->next != NULL) {
+    item->next->prev = item->prev;
+  }
+  else {
+    list->list_end = item->prev;
+  }
+
+  list->num_items--;
+  item->next = NULL;
+  item->prev = NULL;
+  item->container = NULL;
+}
+
 // Moves tcb to a new priority level.  If the task is in a ready list (READY or
 // RUNNING state) it is relocated to the correct priority bucket.  If blocked,
 // only the priority field is updated; scheduler_add_to_ready_list will use the new value
@@ -507,37 +553,9 @@ void __attribute__((noinline)) timer_tick_handler(void)
 
   scheduler_lock(core_id);
   while (core->blocked_task_list.head != NULL && *core->s_tick_count >= core->blocked_task_list.head->owner->wakeup_time) {
-    TaskControlBlock *tcb = core->blocked_task_list.head->owner;
-
-    scheduler_remove_from_blocked_list(tcb);
-
-    // If the task was also waiting on a mutex/semaphore, remove it from that
-    // list too so the owner cannot hand it the lock after it has timed out.
-    ListItem *ei = &tcb->event_list_item;
-    if (ei->container != NULL) {
-      List *event_list = ei->container;
-      if (ei->prev != NULL) {
-        ei->prev->next = ei->next;
-      }
-      else {
-        event_list->head = ei->next;
-      }
-      if (ei->next != NULL) {
-        ei->next->prev = ei->prev;
-      }
-      else {
-        event_list->list_end = ei->prev;
-      }
-      event_list->num_items--;
-      ei->next = NULL;
-      ei->prev = NULL;
-      ei->container = NULL;
-    }
-
-    scheduler_add_to_ready_list(&tcb);
-#ifdef RTOS_TELEMETRY
-    telemetry_report_task_unblocked(tcb->task_id, tcb->core_id);
-#endif
+    // Leaves any mutex/semaphore wait list alone: that needs the object's lock,
+    // so the task removes itself once it runs. See docs.md.
+    scheduler_wake(core->blocked_task_list.head->owner);
   }
   scheduler_unlock(core_id);
 

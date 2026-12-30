@@ -15,6 +15,7 @@ typedef enum {
   E_CRC                = 10,
   E_NOTSUPP            = 11,
   E_NOT_INITIALIZED    = 12,
+  E_BUSY               = 13,
 } StatusCode;
 
 static inline const char *status_name(StatusCode status)
@@ -33,6 +34,7 @@ static inline const char *status_name(StatusCode status)
   case E_CRC:                return "E_CRC";
   case E_NOTSUPP:            return "E_NOTSUPP";
   case E_NOT_INITIALIZED:    return "E_NOT_INITIALIZED";
+  case E_BUSY:               return "E_BUSY";
   }
   return "unknown";
 }

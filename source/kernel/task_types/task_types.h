@@ -4,6 +4,7 @@
 #include <stdint.h>
 
 #include "arch.h"
+#include "spinlock.h"
 
 #ifndef MAX_NUM_TASKS
 #define MAX_NUM_TASKS  16
@@ -88,6 +89,10 @@ struct TaskControlBlock {
 
   TaskPriorityLevel base_priority; // original priority, never mutated; used to restore after inheritance boost
   uint32_t mutexes_held;           // count of inheritance-enabled mutexes currently held
+  uint32_t mutexes_owned;          // count of all mutexes currently held
+
+  Spinlock *wait_lock;             // lock of the mutex/semaphore being waited on, or NULL
+  TaskControlBlock *joiner;        // task waiting in task_join() for this one, or NULL
 };
 
 #endif

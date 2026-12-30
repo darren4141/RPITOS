@@ -70,6 +70,7 @@ StatusCode mutex_lock(Mutex *mtx, int64_t timeout_ms)
   if (mtx->state == MUTEX_STATE_UNLOCKED) {
     mtx->state       = MUTEX_STATE_LOCKED;
     mtx->mutex_owner = cur_tcb;
+    cur_tcb->mutexes_owned++;
     if (mtx->inheritance_enabled) {
       cur_tcb->mutexes_held++;
     }
@@ -88,6 +89,7 @@ StatusCode mutex_lock(Mutex *mtx, int64_t timeout_ms)
   }
 
   mutex_add_to_blocked_list(mtx, cur_tcb);
+  cur_tcb->wait_lock = &mtx->lock;
 
   // Move the waiter onto its own core's blocked list — a self-contained
   // critical section scoped to cur_tcb->core_id only.
@@ -128,6 +130,8 @@ StatusCode mutex_lock(Mutex *mtx, int64_t timeout_ms)
 
   uint32_t cpsr2 = enter_critical();
   spinlock_acquire(&mtx->lock);
+  cur_tcb->wait_lock = NULL;
+  scheduler_remove_from_wait_list(cur_tcb);   // still on it only after a timeout
   StatusCode result = (mtx->mutex_owner == cur_tcb) ? E_OK : E_TIMED_OUT;
   spinlock_release(&mtx->lock);
   exit_critical(cpsr2);
@@ -149,6 +153,9 @@ void mutex_unlock(Mutex *mtx)
   // mutex_unlock() is only ever called by the owning task on itself, so
   // holder always belongs to the calling core.
   TaskControlBlock *holder = mtx->mutex_owner;
+  if (holder != NULL) {
+    holder->mutexes_owned--;
+  }
 
   if (mtx->mutex_blocked_list.num_items == 0) {
     mtx->mutex_owner        = NULL;
@@ -191,21 +198,7 @@ void mutex_unlock(Mutex *mtx)
 
     TaskControlBlock *next_owner = best->owner;   // may be on a different core than holder
 
-    // Pop 'best' from the blocked list (mid-list removal via prev/next pointers).
-    if (best->prev != NULL) {
-      best->prev->next = best->next;
-    } else {
-      mtx->mutex_blocked_list.head = best->next;
-    }
-    if (best->next != NULL) {
-      best->next->prev = best->prev;
-    } else {
-      mtx->mutex_blocked_list.list_end = best->prev;
-    }
-    mtx->mutex_blocked_list.num_items--;
-    best->next      = NULL;
-    best->prev      = NULL;
-    best->container = NULL;
+    scheduler_remove_from_wait_list(next_owner);
 
     mtx->inherited_priority = second_best;
 
@@ -224,6 +217,7 @@ void mutex_unlock(Mutex *mtx)
     // Transfer ownership. next_owner's own core — boost (if needed) and the
     // blocked->ready move happen together under one lock/unlock pair.
     mtx->mutex_owner = next_owner;
+    next_owner->mutexes_owned++;
     scheduler_lock(next_owner->core_id);
     if (mtx->inheritance_enabled) {
       next_owner->mutexes_held++;
@@ -232,10 +226,8 @@ void mutex_unlock(Mutex *mtx)
         scheduler_change_task_priority(next_owner, mtx->inherited_priority);
       }
     }
-    scheduler_remove_from_blocked_list(next_owner);
-    scheduler_add_to_ready_list(&next_owner);
+    scheduler_wake(next_owner);
 #ifdef RTOS_TELEMETRY
-    telemetry_report_task_unblocked(next_owner->task_id, next_owner->core_id);
     telemetry_report_mutex_owner_changed(mtx->sync_id, 1U, next_owner->task_id, next_owner->core_id);
 #endif
     scheduler_unlock(next_owner->core_id);

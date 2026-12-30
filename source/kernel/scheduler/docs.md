@@ -44,6 +44,14 @@ target core's `scheduler_lock()`. Taking a `scheduler_lock()` and then a
 sync object's lock, on two different cores, is the classic way to deadlock
 them against each other — see `spinlock/docs.md`.
 
+**Timeouts.** A mutex's or semaphore's wait list may only change under that object's lock,
+and the tick can't take it: it already holds the scheduler lock. So the tick only makes the
+task ready, and the task takes itself off the wait list when it runs. Until then another
+core can still hand it the resource, and the wait then succeeds. `scheduler_wake()` copes
+with a task that is already ready. The tick used to edit the wait list itself, which
+crashed when `semaphore_give()` on another core ran at the same moment (`test/memory`,
+case `race`).
+
 Never hold `scheduler_lock()` across a blocking wait (a spin-on-task-state
 loop) — acquire/release around each short list-touching step instead.
 
