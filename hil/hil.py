@@ -41,22 +41,6 @@ DFU_DONE = "now active (trial)"
 APP_STARTED = "boot: jumping to app"
 
 
-results = []
-
-
-def report(line):
-    """Print a line, and keep it for the summary page of a GitHub job."""
-    print(line, flush=True)
-    results.append(line)
-
-
-def write_summary():
-    path = os.environ.get("GITHUB_STEP_SUMMARY")
-    if path and results:
-        with open(path, "a", encoding="utf-8") as f:
-            f.write("```\n" + "\n".join(results) + "\n```\n")
-
-
 class RigError(Exception):
     """The rig is at fault, not the code under test."""
 
@@ -76,7 +60,7 @@ class RecordingSerial(serial.Serial):
 
 
 def open_port(port, baud, wait):
-    # exclusive: a CI job and someone on SSH must not use the board together.
+    # exclusive: two runs must not use the board together.
     deadline = time.monotonic() + wait
     told = False
     while True:
@@ -177,7 +161,7 @@ def main():
         listed = json.loads((ROOT / "samples.json").read_text())["samples"]
         for name in listed:
             if name.startswith("rtos/") and name[5:] not in CHECKS:
-                report(f"note: {name} has no check in hil/checks.py")
+                print(f"note: {name} has no check in hil/checks.py")
 
     image_dir = args.images / "arm64" / "rtos" if args.arch == "arm64" else args.images / "rtos"
     names = args.samples or list(CHECKS)
@@ -191,36 +175,35 @@ def main():
     telemetry = open_port(args.telemetry, TELEMETRY_BAUD, args.wait) if args.telemetry else None
 
     if not telemetry:
-        report("note: no telemetry port, so the telemetry output is not checked")
+        print("note: no telemetry port, so the telemetry output is not checked")
 
     failed = 0
     for name in names:
         if CHECKS[name].needs == "pca9685" and not args.pca9685:
-            report(f"SKIP  {name}: no PCA9685 on this rig")
+            print(f"SKIP  {name}: no PCA9685 on this rig")
             continue
         try:
             problems, app = run_check(name, images[name], console, telemetry, args.logs)
         except RigError as e:
             raise RigError(f"{name}: {e}")
-        report(f"{'FAIL' if problems else 'PASS'}  {name}")
+        print(f"{'FAIL' if problems else 'PASS'}  {name}")
         if problems:
             failed += 1
             for problem in problems:
-                report(f"      {problem}")
-            report("      last output:")
+                print(f"      {problem}")
+            print("      last output:")
             for line in app.splitlines()[-15:]:
-                report(f"      | {line}")
+                print(f"      | {line}")
     print(f"\n{failed} failed. Full output is in {args.logs}")
     return 1 if failed else 0
 
 
 if __name__ == "__main__":
     for stream in (sys.stdout, sys.stderr):
-        stream.reconfigure(encoding="utf-8", errors="replace")
+        stream.reconfigure(encoding="utf-8", errors="replace", line_buffering=True)
     try:
         code = main()
     except (RigError, serial.SerialException) as e:
-        report(f"RIG   {e}")
+        print(f"RIG   {e}")
         code = 2
-    write_summary()
     sys.exit(code)

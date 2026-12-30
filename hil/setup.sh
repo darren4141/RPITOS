@@ -7,7 +7,6 @@
 set -euo pipefail
 
 CONFIG=/etc/rpitos-hil.ini
-CI_USER=hil-runner
 
 console='' telemetry='' arch=arm64 pca9685=no
 while [ $# -gt 0 ]; do
@@ -38,9 +37,7 @@ apt-get install -y --no-install-recommends openssh-server git curl make rsync py
   gcc-arm-none-eabi binutils-arm-none-eabi gcc-aarch64-linux-gnu
 systemctl enable --now ssh
 
-# The account GitHub jobs run as: serial ports only, no sudo and no password.
-id "$CI_USER" >/dev/null 2>&1 || useradd --create-home --shell /bin/bash "$CI_USER"
-usermod -aG dialout "$CI_USER"
+# Lets you use the serial ports without sudo.
 if [ -n "${SUDO_USER:-}" ]; then
   usermod -aG dialout "$SUDO_USER"
 fi
@@ -73,4 +70,4 @@ echo
 echo "Wrote $CONFIG:"
 cat "$CONFIG"
 echo
-echo "Reboot, then see hil/docs.md to run a test and to connect GitHub."
+echo "Reboot, then see hil/docs.md to run a test."

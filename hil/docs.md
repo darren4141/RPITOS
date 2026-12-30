@@ -1,15 +1,15 @@
 # hil
 
 Hardware-in-the-loop tests. A laptop flashes each RTOS sample onto a real CM4
-over UART, reads what it prints, and checks it. Runs on every push through GitHub
-Actions, or by hand over SSH.
+over UART, reads what it prints, and checks it. Started from the development PC with one
+command.
 
 | File | Purpose |
 |---|---|
-| `hil.py` | Flashes, records and reports. Uses `scripts/dfu_flash.py` for the transfer |
+| `remote.py` | Runs on the development PC: builds and tests your working copy on the laptop |
+| `hil.py` | Runs on the laptop. Flashes, records and reports. Uses `scripts/dfu_flash.py` for the transfer |
 | `checks.py` | What each sample's output must look like |
 | `setup.sh` | Prepares a Linux laptop |
-| `../.github/workflows/hil.yml` | Builds and tests on the laptop |
 
 ## Wiring
 
@@ -46,8 +46,8 @@ Ubuntu 24.04 or later is the simplest choice, since it has the same compiler as 
    ```
 
    Add `--arch arm32` if the board runs the 32-bit bootloader, and `--pca9685` if a
-   PCA9685 is wired up. It installs the tools, writes `/etc/rpitos-hil.ini`, creates
-   the `hil-runner` account and stops the laptop from sleeping.
+   PCA9685 is wired up. It installs the tools, writes `/etc/rpitos-hil.ini` and
+   stops the laptop from sleeping.
 
 3. Try it:
 
@@ -89,96 +89,31 @@ Add `telemetry = COM4` and `pca9685 = yes` if they are connected. COM numbers ca
 when an adapter moves to another USB socket. Turn off sleep and the lid-close action.
 Windows Update can still restart the laptop during a test.
 
-## Using it over SSH
+## Running the tests
 
-These commands are for a Linux laptop.
-
-From the development PC, once (use `ssh-keygen` first if there is no key yet):
-
-```bash
-ssh-copy-id you@laptop
-```
-
-Test a pushed branch:
+On the development PC, set the laptop's address once. SSH must already work with a key,
+without asking for a password (`ssh-copy-id you@laptop` for a Linux laptop):
 
 ```bash
-ssh you@laptop 'cd ~/rpitos && git fetch && git checkout --detach origin/BRANCH && make ARCH=arm64 -j4 && python3 hil/hil.py full_demo'
+git config rpitos.hil you@laptop
 ```
 
-Test local changes without committing. Run this in WSL, where the compiler is:
+Then, before merging:
 
 ```bash
-make ARCH=arm64 -j8
-rsync -a --include='*/' --include='*.img' --exclude='*' build/ you@laptop:rpitos/build/
-ssh you@laptop 'cd ~/rpitos && python3 hil/hil.py full_demo'
+python hil/remote.py                 # every sample
+python hil/remote.py full_demo       # just these
 ```
+
+It sends the working copy, including uncommitted changes, to a temporary folder on the
+laptop, builds the 64-bit images there and tests them. To check that 32-bit still builds,
+run `make` as usual.
 
 This works on the local network. From elsewhere, use a VPN such as Tailscale rather
 than opening the SSH port on the router.
 
-The first program to open the ports gets the board. `hil.py` stops with an error if it
-is in use, or waits with `--wait SECONDS`. `dfu_flash.py` does not take this lock, so
-don't use it while a job is running.
-
-## Connecting GitHub
-
-1. Do "Security" below first.
-2. On GitHub, open Settings > Actions > Runners > New self-hosted runner > Linux.
-3. On the laptop, become the CI account and go to its home folder:
-
-   ```bash
-   sudo -iu hil-runner
-   ```
-
-   Run the page's Download commands. For `config.sh`, add the label the workflow looks for:
-
-   ```bash
-   ./config.sh --url https://github.com/darren4141/RPITOS --token TOKEN_FROM_THE_PAGE --labels rpitos-hil --unattended
-   exit
-   ```
-
-4. Install it as a service, so it starts with the laptop:
-
-   ```bash
-   sudo bash -c 'cd /home/hil-runner/actions-runner && ./svc.sh install hil-runner && ./svc.sh start'
-   ```
-
-On Windows, choose Windows on that page and run its Download commands in an
-administrator PowerShell. This replaces steps 3 and 4; the service runs as the limited
-`NETWORK SERVICE` account:
-
-```powershell
-.\config.cmd --url https://github.com/darren4141/RPITOS --token TOKEN_FROM_THE_PAGE --labels rpitos-hil --runasservice --unattended
-```
-
-Every push then builds the 64-bit images on the laptop and tests them on the board. The
-result shows on the commit and its pull request.
-
-## Blocking merges on a failed test
-
-Once `hil.yml` is on `master` and has passed there, open Settings > Rules > Rulesets, edit
-the rule for `master`, and add `hil` to its required status checks.
-
-- Keep `build-samples` required too. It builds both architectures on GitHub's machines.
-- Don't add `hil` before `hil.yml` is on `master`: branches without the file never
-  report the check, so they could not merge.
-- If the laptop is off, merging waits. A job that waits a day is cancelled.
-- The test runs the branch as pushed, not the result of merging it.
-- Pull requests from forks never get this check, so push their commits to a branch here
-  after reviewing them.
-
-## Security
-
-The repo is public, so anyone can open a pull request that adds a workflow asking for
-this runner. Leaving `pull_request` out of `hil.yml` does not stop that, because the
-pull request can bring its own workflow file.
-
-**Set Settings > Actions > General > Approval for running fork pull request workflows
-to "Require approval for all external contributors"**, and read the workflow changes
-before approving a run. The default only asks for first-time contributors.
-
-As a second layer, jobs run under a limited account without administrator rights. It can
-still reach the local network, so keep nothing private on the laptop.
+Runs take turns: one waits up to 15 minutes if another is using the board.
+`dfu_flash.py` does not take this lock, so don't use it during a run.
 
 ## Results
 
@@ -188,7 +123,8 @@ still reach the local network, so keep nothing private on the laptop.
 | 1 | A sample ran but its output was wrong, or it crashed or reset |
 | 2 | The rig: port missing or busy, image not built, or the board did not take the image |
 
-Full output of each sample is saved in `build/hil/`, and as `hil-logs` on the GitHub run.
+Full output of each sample is saved in `build/hil/`. `remote.py` copies it back to the
+development PC, and also exits with 1 if the build fails and 255 if SSH cannot connect.
 
 ## When the board stops responding
 
