@@ -290,9 +290,10 @@ def test_timing(run):
     return problems
 
 
-WAKEUPS_CASES = ["semaphore", "mutex", "boost", "drop", "masked", "lower", "storm"]
-WAKES = ["idle_0to1", "idle_1to0", "busy_0to1", "busy_1to0", "mutex_0to1", "mutex_1to0",
-         "boost_0to1", "drop_0to1", "masked_0to1"]
+WAKEUPS_CASES = ["semaphore", "other_cores", "mutex", "boost", "drop", "masked", "lower", "storm"]
+WAKES = ["idle_0to1", "idle_1to0", "busy_0to1", "busy_1to0",
+         "idle_0to2", "idle_2to0", "idle_0to3", "idle_3to0", "busy_2to3", "busy_3to2",
+         "mutex_0to1", "mutex_1to0", "boost_0to1", "drop_0to1", "masked_0to1"]
 MAX_WAKE_US = 100    # a missed wake-up waits for the next tick, up to 1000 us
 MAX_STORM_US = 500   # a round trip is two wake-ups, sharing both cores with another pair
 

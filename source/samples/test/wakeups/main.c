@@ -21,6 +21,7 @@
 #define RUNNER_PRIORITY  TASK_PRIORITY_3
 #define HIGH             TASK_PRIORITY_4
 #define STACK_WORDS      512
+#define CORES            COMPANION_CORE_MAX_CORES
 #define WAKES            200U
 #define WAIT_LIMIT_MS    1000
 #define DRAIN_MS         50U      // lets the UART task finish before measuring
@@ -29,10 +30,8 @@
 #define STORM_PAIRS      2U
 
 static const uint32_t hz = 1000;
-static uint32_t clk_freq;
-static uint32_t core1_clk_freq;
-static volatile uint64_t tick_count;
-static volatile uint64_t core1_tick_count;
+static uint32_t clk_freq[CORES];
+static volatile uint64_t tick_count[CORES];
 
 static UartConfig uart_config = {
   .tx_pin = 14,
@@ -93,8 +92,8 @@ static uint32_t counts_to_ns(uint64_t counts)
   return (uint32_t)((counts * 1000000000U) / arch_counter_freq());
 }
 
-// ── Starting tasks on either core ─────────────────────────────────────────────
-// task_create() only works for the calling core, so core 1 has a task that does it.
+// ── Starting tasks on any core ────────────────────────────────────────────────
+// task_create() only works for the calling core, so cores 1-3 have a task that does it.
 
 typedef struct {
   TaskFunction function;
@@ -103,7 +102,7 @@ typedef struct {
 } Job;
 
 static Job job;
-static Semaphore job_ready;
+static Semaphore job_ready[CORES];
 static Semaphore job_created;
 static Semaphore finished;       // every test task gives this just before it ends
 
@@ -113,11 +112,11 @@ static void create_job(void)
   CHECK(task_create(job.function, STACK_WORDS, job.priority, job.params, "test", &tcb) == E_OK);
 }
 
-static void core1_creator_task(void *params)
+static void creator_task(void *params)
 {
   (void)params;
   while (1) {
-    semaphore_take(&job_ready, SEMAPHORE_TAKE_BLOCKING);
+    semaphore_take(&job_ready[companion_core_id()], SEMAPHORE_TAKE_BLOCKING);
     create_job();
     semaphore_give(&job_created);
   }
@@ -130,7 +129,7 @@ static void start_on(uint32_t core_id, TaskFunction function, TaskPriorityLevel 
     create_job();
     return;
   }
-  semaphore_give(&job_ready);
+  semaphore_give(&job_ready[core_id]);
   CHECK(semaphore_take(&job_created, WAIT_LIMIT_MS) == E_OK);
 }
 
@@ -142,7 +141,7 @@ static void wait_for_tasks(uint32_t count)
 }
 
 // ── Measuring ─────────────────────────────────────────────────────────────────
-// Both cores read the same hardware counter, so their times can be compared.
+// All cores read the same hardware counter, so their times can be compared.
 
 static volatile uint64_t sent_at;
 static uint64_t delay_total;
@@ -248,9 +247,8 @@ static void mutex_giver_task(void *params)
   semaphore_give(&finished);
 }
 
-static void measure(const char *name, uint32_t from_core, bool busy, bool use_mutex)
+static void measure(const char *name, uint32_t from_core, uint32_t to_core, bool busy, bool use_mutex)
 {
-  uint32_t to_core = 1U - from_core;
   stop_busy = false;
   if (busy) {
     start_on(to_core, busy_task, LOW, NULL);
@@ -268,16 +266,27 @@ static void measure(const char *name, uint32_t from_core, bool busy, bool use_mu
 
 static void test_semaphore(void)
 {
-  measure("idle_0to1", 0U, false, false);
-  measure("idle_1to0", 1U, false, false);
-  measure("busy_0to1", 0U, true, false);
-  measure("busy_1to0", 1U, true, false);
+  measure("idle_0to1", 0U, 1U, false, false);
+  measure("idle_1to0", 1U, 0U, false, false);
+  measure("busy_0to1", 0U, 1U, true, false);
+  measure("busy_1to0", 1U, 0U, true, false);
+}
+
+// The other cases use cores 0 and 1. This checks that signals reach the rest too.
+static void test_other_cores(void)
+{
+  measure("idle_0to2", 0U, 2U, false, false);
+  measure("idle_2to0", 2U, 0U, false, false);
+  measure("idle_0to3", 0U, 3U, false, false);
+  measure("idle_3to0", 3U, 0U, false, false);
+  measure("busy_2to3", 2U, 3U, true, false);
+  measure("busy_3to2", 3U, 2U, true, false);
 }
 
 static void test_mutex(void)
 {
-  measure("mutex_0to1", 0U, true, true);
-  measure("mutex_1to0", 1U, true, true);
+  measure("mutex_0to1", 0U, 1U, true, true);
+  measure("mutex_1to0", 1U, 0U, true, true);
 }
 
 // ── Priority changes from the other core ──────────────────────────────────────
@@ -541,11 +550,11 @@ static void test_storm(void)
     start_on(1U - i, storm_pong_task, MIDDLE, &storm[i]);
     start_on(i, storm_ping_task, MIDDLE, &storm[i]);
   }
-  uint64_t core1_begin = core1_tick_count;
+  uint64_t core1_begin = tick_count[1];
   uint64_t begin = scheduler_get_tick_count();
   task_delay_ms(STORM_MS);
   uint32_t ticks = (uint32_t)(scheduler_get_tick_count() - begin);
-  uint32_t core1_ticks = (uint32_t)(core1_tick_count - core1_begin);
+  uint32_t core1_ticks = (uint32_t)(tick_count[1] - core1_begin);
   stop_storm = true;
   wait_for_tasks(2U * STORM_PAIRS);
 
@@ -559,19 +568,21 @@ static void test_storm(void)
 
 // ── Setup ─────────────────────────────────────────────────────────────────────
 
-static void core1_main(void)
+static void other_core_main(void)
 {
+  uint32_t core_id = companion_core_id();
+
   // Tick half a period after core 0, or the drop case could always hit a tick.
-  uint64_t tick = tick_count;
-  while (tick_count == tick) {
+  uint64_t tick = tick_count[0];
+  while (tick_count[0] == tick) {
   }
   spin_us(500U);
 
   gic_percore_init();
-  gentimer_init(&core1_clk_freq, hz);
-  scheduler_init(1U, &core1_clk_freq, hz, &core1_tick_count);
+  gentimer_init(&clk_freq[core_id], hz);
+  scheduler_init(core_id, &clk_freq[core_id], hz, &tick_count[core_id]);
   TaskControlBlock *tcb;
-  task_create(core1_creator_task, 1024, TASK_PRIORITY_5, NULL, "creator", &tcb);
+  task_create(creator_task, 1024, TASK_PRIORITY_5, NULL, "creator", &tcb);
   arch_irq_enable();
   scheduler_start();
 }
@@ -583,6 +594,7 @@ static void runner_task(void *params)
   uart_print("wakeups: start\r\n");
 
   run_case("semaphore", test_semaphore);
+  run_case("other_cores", test_other_cores);
   run_case("mutex", test_mutex);
   run_case("boost", test_boost);
   run_case("drop", test_drop);
@@ -600,10 +612,12 @@ void kmain(void)
   uart_init(&uart_config);
   uart_print("\r\n=== test/wakeups ===\r\n");
 
-  scheduler_init(0, &clk_freq, hz, &tick_count);
+  scheduler_init(0, &clk_freq[0], hz, &tick_count[0]);
   uart_task_start();
 
-  semaphore_init(&job_ready, 1U, 0U, "job");
+  for (uint32_t i = 1; i < CORES; i++) {
+    semaphore_init(&job_ready[i], 1U, 0U, "job");
+  }
   semaphore_init(&job_created, 1U, 0U, "created");
   semaphore_init(&finished, 8U, 0U, "finished");
   semaphore_init(&ready, 1U, 0U, "ready");
@@ -624,9 +638,11 @@ void kmain(void)
 
   gic_distributor_init();
   gic_percore_init();
-  gentimer_init(&clk_freq, hz);
+  gentimer_init(&clk_freq[0], hz);
 
-  companion_core_start(1U, core1_main);
+  for (uint32_t i = 1; i < CORES; i++) {
+    companion_core_start(i, other_core_main);
+  }
 
   // A/B trial boot: confirm this app slot now that init succeeded.
   wdt_meta_confirm_slot();

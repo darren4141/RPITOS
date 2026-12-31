@@ -6,6 +6,7 @@ number comes from 200 wake-ups, spread evenly over the woken core's tick period.
 | Case | What it covers |
 |---|---|
 | `semaphore` | `semaphore_give()` to an idle core, and to one busy with a less important task |
+| `other_cores` | The same between cores 0 and 2, 0 and 3, and 2 and 3. All other cases use cores 0 and 1 |
 | `mutex` | `mutex_unlock()` handing the mutex to the other core |
 | `boost` | A task that starts waiting for a mutex raises its owner on the other core, which must run at once |
 | `drop` | It gives up, so the owner drops back and a more important task must take over at once |
