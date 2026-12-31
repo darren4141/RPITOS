@@ -104,7 +104,7 @@ StatusCode scheduler_remove_from_blocked_list(TaskControlBlock *tcb);
 
 /**
  * @brief Make a blocked task ready, ending any timeout it has. Does nothing if it is already ready or running.
- * @note Must be called with scheduler_lock() held.
+ * @note Must be called with scheduler_lock() held. Signals the task's core if it should now switch.
  */
 void scheduler_wake(TaskControlBlock *tcb);
 
@@ -129,7 +129,7 @@ void start_first_task(void);
 
 /**
  * @brief Move a task to a new priority level, relocating it in its own core's ready list if it's currently running or ready.
- * @note Must be called with scheduler_lock() held.
+ * @note Must be called with scheduler_lock() held. Signals the task's core if it should now switch.
  */
 void scheduler_change_task_priority(TaskControlBlock *tcb, TaskPriorityLevel new_priority);
 

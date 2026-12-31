@@ -164,6 +164,8 @@ _irq_handler:
     ldr  r1, [r0, r5, lsl #2]     @ this core's IRQ Source register
     tst  r1, #0x10                 @ LOCAL_IRQ_MAILBOX0 (bit 4)
     bne  mailbox_park_request$
+    tst  r1, #0x20                 @ LOCAL_IRQ_MAILBOX1 (bit 5)
+    bne  wake_request$
 
     ldr r0, =0xFF842000     @ GICC base addr
     ldr r1, [r0, #0x0C]     @ GICC_IAR ACK, get id
@@ -211,6 +213,21 @@ irq_done$:
     pop  {r0-r12, lr}            @ restore r0–r12 and the task's own lr_svc
     rfeia sp!
 
+@ Another core made a task ready here. Clear the signal before looking, so one that
+@ arrives meanwhile causes another look. The GIC isn't involved: no EOIR.
+wake_request$:
+    ldr  r0, =0xFF8000C4         @ ARM_LOCAL_BASE + Core0 Mailbox1 RDCLR
+    mvn  r1, #0
+    str  r1, [r0, r5, lsl #4]    @ write 1s to clear
+    dsb
+    cps  #0x12                   @ C handlers run on the IRQ stack
+    bl   scheduler_switch_needed
+    cps  #0x13                   @ back to SVC mode
+    cmp  r0, #0
+    beq  irq_done$
+    switch_task
+    b    irq_done$
+
 mailbox_park_request$:
     @ DEBUG: raw marker "[M<core>]", see source/arch/arm32/docs.md
     ldr  r0, =0xFE201000          @ UART0 base
@@ -242,6 +259,12 @@ _dbg_mbox_wait4$:
     @ Drain/ack this core's Mailbox 0 — read-to-clear, no GIC IAR/EOIR involved (see docs.md)
     ldr  r0, =0xFF8000C0           @ ARM_LOCAL_BASE + Core0 Mailbox0 RDCLR
     ldr  r2, [r0, r5, lsl #4]      @ read Core<id> Mailbox0 RDCLR, clears it
+
+    @ Mailbox IRQs off until the next image's gic_percore_init(): an older one
+    @ wouldn't know to clear a leftover wake signal, and would be interrupted forever.
+    ldr  r0, =0xFF800050           @ ARM_LOCAL_BASE + Core0 mailbox IRQ control
+    mov  r2, #0
+    str  r2, [r0, r5, lsl #2]
 
     @ No SP fixup needed — _companion_core_park$ switches to a dedicated stack immediately
     b    _companion_core_park$

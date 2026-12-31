@@ -13,6 +13,7 @@
     "rtos/pwm_fade_demo",
     "test/memory",
     "test/locks",
-    "test/timing"
+    "test/timing",
+    "test/wakeups"
   ]
 }

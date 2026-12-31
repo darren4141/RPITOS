@@ -5,6 +5,7 @@
 .equ GICC_BASE,       0xFF842000
 .equ LOCAL_IRQ_SRC,   0xFF800060      // ARM Local: core 0 IRQ source, 4 bytes per core
 .equ LOCAL_MBOX0_CLR, 0xFF8000C0      // ARM Local: core 0 mailbox 0 read/clear, 16 bytes per core
+.equ LOCAL_MBOX1_CLR, 0xFF8000C4      // same, mailbox 1
 .equ CORE_MAILBOX,    0x7F300         // KEEP IN SYNC with CORE_MAILBOX_ADDR in memory_map.h
 .equ SPIN_TABLE,      0xD8            // firmware armstub: core n waits on SPIN_TABLE + 8*n
 
@@ -157,10 +158,11 @@ _vectors:
 _irq_handler:
     save_task
 
-    // The companion-core signal bypasses the GIC, so check it first.
+    // Signals from other cores bypass the GIC, so check them first.
     ldr  x0, =LOCAL_IRQ_SRC
     ldr  w1, [x0, x19, lsl #2]
     tbnz w1, #4, _park_request
+    tbnz w1, #5, _wake_request
 
     ldr  x21, =GICC_BASE
     ldr  w22, [x21, #0x0C]            // GICC_IAR: acknowledge
@@ -219,6 +221,19 @@ _sync_entry:
     b.ne _sync_handler
     mrs  x0, tpidr_el1
     save_task
+    switch_task
+    b    _irq_return
+
+// Another core made a task ready here. Clear the signal before looking, so one that
+// arrives meanwhile causes another look. The GIC isn't involved: no EOIR.
+_wake_request:
+    ldr  x0, =LOCAL_MBOX1_CLR
+    add  x0, x0, x19, lsl #4
+    mov  w1, #-1
+    str  w1, [x0]                     // write 1s to clear
+    dsb  sy
+    bl   scheduler_switch_needed
+    cbz  w0, _irq_return
     switch_task
     b    _irq_return
 

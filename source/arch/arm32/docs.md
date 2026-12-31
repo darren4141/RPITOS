@@ -121,6 +121,10 @@ goes through the GIC, it would never show up via `GICC_IAR` — it has to be
 checked independently or a pending IPI would be silently missed as
 "spurious" and dropped.
 
+Mailbox 1 (bit 5) is checked next: another core made a task ready here.
+`wake_request$` clears it, then switches if `scheduler_switch_needed()`. See
+`scheduler/docs.md`, "Waking a task on another core".
+
 **INTID dispatch.** GIC ID 30 (nCNTPNSIRQ, EL1 non-secure physical timer)
 branches to `cntx_switch$`, which runs the tick handler and then always
 switches. Every other INTID (DMA TX = 119, UART RX
@@ -143,7 +147,8 @@ clobbered by that call, so the slot is looked up again afterwards.
 `mailbox_park_request$` (reached when the mailbox-0 check above fires) drains
 this core's ARM Local Mailbox 0 RDCLR register — reading it clears it, no
 separate write-to-clear, same as the timer's ARM-Local routing (see
-`gic/docs.md`) — then branches to `_companion_core_park$`. No SP fixup is
+`gic/docs.md`) — turns this core's mailbox interrupts off until the next image's
+`gic_percore_init()`, then branches to `_companion_core_park$`. No SP fixup is
 needed at the branch: `_companion_core_park$` switches to a dedicated stack
 immediately, so whatever SP holds at that point (the abandoned task's,
 offset by `_irq_handler`'s own prologue) is discarded, not reused.

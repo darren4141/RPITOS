@@ -12,10 +12,10 @@
 void gic_distributor_init(void);
 
 /**
- * @brief Initialize this core's own GIC-400 CPU interface, enable its EL1 physical timer (PPI 30) IRQ, and enable its ARM Local mailbox 0 IRQ.
+ * @brief Initialize this core's own GIC-400 CPU interface, enable its EL1 physical timer (PPI 30) IRQ, and enable its ARM Local mailbox 0 and 1 IRQs.
  * @note Must be called once by *every* core that wants to take IRQs,
  * including core 0 — GICD_ISENABLER0/GICD_IPRIORITYR (for the PPI range),
- * GICC_CTLR, GICC_PMR, CORE_TIMER_IRQCNTL, and the mailbox 0 IRQ enable are
+ * GICC_CTLR, GICC_PMR, CORE_TIMER_IRQCNTL, and the mailbox IRQ enables are
  * all per-core state despite living at one nominal MMIO address; a core that
  * never calls this never receives any IRQ, no matter what
  * gic_distributor_init() or gic_enable_spi() did.
@@ -44,5 +44,11 @@ void gic_enable_spi(uint32_t intid, uint8_t priority);
  * investigation. The target core must have called gic_percore_init() first.
  */
 void gic_send_mailbox_ipi(uint32_t target_core);
+
+/**
+ * @brief Make another core check whether it should switch tasks, via its ARM Local mailbox 1.
+ * @note Signals sent before the core responds merge into one. With IRQs masked there, it waits.
+ */
+void gic_send_wake_signal(uint32_t target_core);
 
 #endif
