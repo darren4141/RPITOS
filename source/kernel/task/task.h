@@ -11,6 +11,7 @@
 
 /**
  * @brief Allocate a TCB and stack, initialize the task's stack frame, and add it to the calling core's ready list.
+ * @note If the new task is more important than the caller, it runs before this returns.
  * @note The task ends when task_function returns. Its TCB is then reused, so don't
  * keep the pointer longer than needed; see docs.md.
  * @note name is used only to send a one-shot PKT_TASK_CREATED telemetry report at creation time (RTOS_TELEMETRY builds)

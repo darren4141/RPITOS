@@ -175,6 +175,9 @@ _irq_handler:
     b    _switch
 _tick:
     bl   timer_tick_handler
+    ldr  x0, =p_task_control_block
+    ldr  x0, [x0, x19, lsl #3]
+    cbz  x0, _irq_eoi                 // scheduler not started: nothing to switch
 _switch:
     switch_task
 

@@ -121,6 +121,7 @@ StatusCode task_create(TaskFunction task_function, uint16_t stack_depth, TaskPri
   scheduler_add_to_ready_list(&tcb);
   scheduler_unlock(core_id);
   exit_critical(cpsr);
+  scheduler_yield_if_needed();
 
   return E_OK;
 }

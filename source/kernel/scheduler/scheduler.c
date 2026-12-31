@@ -556,11 +556,15 @@ void __attribute__((noinline)) timer_tick_handler(void)
   uint32_t core_id = companion_core_id();
   SchedulerCore *core = &g_cores[core_id];
 
-  // Rearm relative to the current physical counter (CNTPCT) in case any systicks got skipped
-  uint64_t cntpct = arch_counter_read();
-  arch_timer_set_compare(cntpct + (*core->s_clk_freq / core->hz));
+  // Rearm from when this tick was due, not from now, so lateness never adds up.
+  // Ticks missed while IRQs were masked are counted here.
+  uint64_t next_tick = arch_timer_get_compare();
+  do {
+    next_tick += *core->s_clk_freq / core->hz;
+    (*core->s_tick_count)++;
+  } while (next_tick <= arch_counter_read());
+  arch_timer_set_compare(next_tick);
 
-  (*core->s_tick_count)++;
   core->quantum_ended = true;
 
   scheduler_lock(core_id);

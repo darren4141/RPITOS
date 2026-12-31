@@ -12,6 +12,12 @@ task's own state, never another task's TCB.
 path in `startup.s` can `pop`+`rfeia` a never-yet-run task exactly the same
 way it resumes a previously-preempted one — see `scheduler/docs.md`.
 
+## Starting a task
+
+If the new task is more important than its creator, it runs before `task_create()` returns.
+Set up everything it uses first. With IRQs masked, or before `scheduler_start()`, it only
+becomes ready.
+
 ## Ending a task
 
 | Call | Use |
