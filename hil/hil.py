@@ -56,10 +56,13 @@ class RecordingSerial(serial.Serial):
     """Keeps a copy of everything read, including what dfu_flash reads."""
 
     record = b""
+    arrivals = ()   # (length of record, time) after each read
 
     def read(self, size=1):
         data = super().read(size)
         self.record += data
+        if data:
+            self.arrivals += ((len(self.record), time.perf_counter()),)
         return data
 
     def text(self):
@@ -99,6 +102,16 @@ def app_output(console):
     return re.sub("\0[^\0]*\0", "", app)
 
 
+def timed_lines(console):
+    """(arrival time, line) for everything the app has printed since this update."""
+    start = console.record.rfind(DFU_DONE.encode())
+    lines = []
+    for end, arrived in console.arrivals:
+        *complete, _ = console.record[max(start, 0):end].split(b"\n")
+        lines += [(arrived, line.decode(errors="replace")) for line in complete[len(lines):]]
+    return lines
+
+
 def send_commands(check, console):
     def app_text():
         if console.in_waiting:
@@ -128,7 +141,7 @@ def watch(console, telemetry, seconds, done=None):
             deadline = time.monotonic() + seconds
         if RESET_TEXT.search(app) or (done and re.search(done, app)):
             break
-        time.sleep(0.02)
+        time.sleep(0.005)
     if not started:
         raise RigError("the bootloader took the image but did not start it")
     # Drop the last line, which may be cut off in the middle of a number.
@@ -138,12 +151,12 @@ def watch(console, telemetry, seconds, done=None):
 def run_check(name, image, console, telemetry, log_dir):
     check = CHECKS[name]
     log_name = name.replace("/", "_")
-    console.record = b""
+    console.record, console.arrivals = b"", ()
     try:
         with open(log_dir / f"{log_name}.flash.log", "w", encoding="utf-8") as log:
             flash(console, image, log)
         app = watch(console, telemetry, check.seconds, check.done)
-        run = Run(app, telemetry.record if telemetry else None, check.seconds)
+        run = Run(app, telemetry.record if telemetry else None, check.seconds, timed_lines(console))
         # After a fault or reset, the other checks would only add noise.
         problems = common(run) or check.func(run)
         if check.board and not problems:

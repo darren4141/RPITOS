@@ -195,6 +195,10 @@ cntx_switch$:
     cps  #0x12                   @ C handlers run on the IRQ stack
     bl   timer_tick_handler
     cps  #0x13                   @ back to SVC mode
+    ldr  r0, =p_task_control_block
+    ldr  r0, [r0, r5, lsl #2]
+    cmp  r0, #0
+    beq  irq_eoi$                @ scheduler not started: nothing to switch
 do_switch$:
     switch_task
 

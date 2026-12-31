@@ -55,6 +55,19 @@ case `race`).
 Never hold `scheduler_lock()` across a blocking wait (a spin-on-task-state
 loop) — acquire/release around each short list-touching step instead.
 
+## Tick timing
+
+Each tick is scheduled one period after the last one was *due*. Scheduling it from the
+current time would add the interrupt's delay to every tick, so the clock would run slow.
+
+If IRQs stay masked for more than a period, the next tick adds all the missed ones to the
+count at once. So a delay of 100 ticks ends 100 ms later, but code must not expect to see
+every tick value: compare with `>=`. Time starts at `gentimer_init()`, so ticks due while
+`kmain()` had IRQs masked are counted too.
+
+In telemetry builds a late tick still sends one `PKT_TICK_STATE`, so the host's run times
+leave out the missed ticks.
+
 ## When a switch happens
 
 - **Tick:** ends the running task's turn, so equal-priority tasks rotate.
@@ -63,6 +76,8 @@ loop) — acquire/release around each short list-touching step instead.
 - **Wake:** `semaphore_give()` and `mutex_unlock()` call
   `scheduler_yield_if_needed()`, which switches if a more important task on this
   core is now ready.
+- **Create:** `task_create()` does the same, so a more important new task runs before it
+  returns.
 - **Device interrupt:** `_irq_handler` checks `scheduler_switch_needed()` after
   the handler, so a task woken by an interrupt runs as soon as it ends.
 
@@ -88,17 +103,15 @@ state.
 
 ## IRQ enable timing
 
-Don't `cpsie i` between task creation and `scheduler_start()`.
-`p_task_control_block[core_id]` (read unconditionally by `switch_task` in
-`startup.s` on every tick) is only ever set inside
-`scheduler_switch_context()`, itself only reachable via `scheduler_start()`.
-An IRQ landing before that dereferences NULL and data-aborts. No explicit
-enable is needed: `task_init_stack()` sets IRQs enabled in every task's saved
-SPSR, so `start_first_task()`'s `rfeia` turns them on at the right moment on
-its own. See `md/client/device/instrumentation.md` for the hardware
-crash-loop this was found from.
+Apps don't need to enable IRQs before `scheduler_start()`: every task's saved state has them
+on, so starting the first task enables them.
 
-`scheduler_start()` also masks IRQs itself, for apps that enabled them anyway. A
+Enabling them earlier is safe. Until a core's first task starts, its
+`p_task_control_block` entry is NULL, and `_irq_handler` counts the tick but doesn't
+switch. Without that check, the first tick wrote to address 0 and started a task, so the
+rest of `kmain()` never ran (`test/timing`, case `early_tick`).
+
+`scheduler_start()` masks IRQs itself, for apps that enabled them. A
 tick after it picks the first task but before that task runs would save the boot
 stack pointer in the task's TCB, and the core would then loop in
 `start_first_task()` forever.

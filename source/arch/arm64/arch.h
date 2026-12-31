@@ -126,6 +126,14 @@ static inline uint32_t arch_counter_freq(void)
   return (uint32_t)frq;
 }
 
+/** @brief Read back the value set by arch_timer_set_compare(). */
+static inline uint64_t arch_timer_get_compare(void)
+{
+  uint64_t cval;
+  __asm__ volatile ("mrs %0, cntp_cval_el0" : "=r" (cval));
+  return cval;
+}
+
 /** @brief Counter value at which the timer interrupt fires (CNTP_CVAL). */
 static inline void arch_timer_set_compare(uint64_t cval)
 {

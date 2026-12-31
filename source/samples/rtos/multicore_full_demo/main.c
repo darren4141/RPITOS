@@ -299,8 +299,7 @@ static void core1_kmain(void)
   task_create(handshake_producer_task, 2048, TASK_PRIORITY_2, NULL, "hs_producer", &tcb);
   task_create(grind_task, 2048, TASK_PRIORITY_1, NULL, "grind1", &tcb);
 
-  // No cpsie here: IRQs must stay off until scheduler_start() sets
-  // p_task_control_block[core_id] — see md/client/device/instrumentation.md.
+  // No cpsie needed: starting the first task turns IRQs on.
   scheduler_start();   // never returns
 }
 
