@@ -144,9 +144,9 @@ void kmain(void)
 
   uart_init(&uart_config);
   uart_print("\r\n=== priority inheritance mutex demo ===\r\n"
-             "LOW=priority1  MID=priority2  HIGH=priority3\r\n"
-             "LOW holds mutex and busy-spins for 300 ms.\r\n"
-             "HIGH blocks ~100 ms into that window.\r\n"
+             "LOW=priority1  MID=priority2  HIGH=priority3\r\n");
+  uart_printf("LOW holds mutex and busy-spins for %u ms.\r\n", HOLD_MS);
+  uart_print("HIGH blocks ~100 ms into that window.\r\n"
              "With inheritance: LOW is boosted to priority3 when HIGH blocks,\r\n"
              "MID goes silent until LOW releases.  Timestamps in ms.\r\n"
              "To observe priority inversion: change mutex_set_inheritance to 0.\r\n\r\n");

@@ -290,6 +290,35 @@ def test_timing(run):
     return problems
 
 
+WAKEUPS_CASES = ["semaphore", "other_cores", "mutex", "boost", "drop", "masked", "lower", "storm"]
+WAKES = ["idle_0to1", "idle_1to0", "busy_0to1", "busy_1to0",
+         "idle_0to2", "idle_2to0", "idle_0to3", "idle_3to0", "busy_2to3", "busy_3to2",
+         "mutex_0to1", "mutex_1to0", "boost_0to1", "drop_0to1", "masked_0to1"]
+MAX_WAKE_US = 100    # a missed wake-up waits for the next tick, up to 1000 us
+MAX_STORM_US = 500   # a round trip is two wake-ups, sharing both cores with another pair
+
+
+def test_wakeups(run):
+    problems = test_cases(run.app, "wakeups", WAKEUPS_CASES)
+    print("      Wake-up (us)      Min       Avg       Max")
+    for name in WAKES:
+        found = re.search(rf"wake {name} (\d+) (\d+) (\d+)", run.app)
+        if not found:
+            problems.append(f"{name}: not measured")
+            continue
+        low, average, high = (int(n) / 1e3 for n in found.groups())
+        print(f"      {name:<12} {low:>8.1f}  {average:>8.1f}  {high:>8.1f}")
+        if high > MAX_WAKE_US:
+            problems.append(f"{name}: a wake-up took {high:.1f} us, allowed {MAX_WAKE_US}")
+    for pair, rounds, ms, worst in re.findall(r"storm (\d): rounds (\d+) in (\d+) ms, worst (\d+)",
+                                              run.app):
+        slowest = int(worst) / 1e3
+        print(f"      storm {pair}: {rounds} round trips in {ms} ms, slowest {slowest:.1f} us")
+        if slowest > MAX_STORM_US:
+            problems.append(f"storm {pair}: a round trip took {slowest:.1f} us, allowed {MAX_STORM_US}")
+    return problems
+
+
 def test_memory(run):
     app = run.app
     problems = test_cases(app, "memory", MEMORY_CASES)
@@ -379,4 +408,5 @@ CHECKS = {
                          board=test_memory_commands),
     "test/locks": Check(test_locks, 60, done=r"locks: done, \d+ failed\r\n"),
     "test/timing": Check(test_timing, 60, done=r"timing: done, \d+ failed\r\n"),
+    "test/wakeups": Check(test_wakeups, 60, done=r"wakeups: done, \d+ failed\r\n"),
 }

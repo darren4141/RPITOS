@@ -101,36 +101,25 @@ static void led21_task(void *params)
 
 static void core1_kmain(void)
 {
-  uart_tx_raw('[');uart_tx_raw('R');uart_tx_raw('1');uart_tx_raw(']');   // DEBUG: core1_kmain entered
-
   gpio_set_function(LED_PIN_16, GPIO_FUNC_OUTPUT);
   gpio_set_function(LED_PIN_20, GPIO_FUNC_OUTPUT);
   gpio_set_function(LED_PIN_21, GPIO_FUNC_OUTPUT);
-  uart_tx_raw('[');uart_tx_raw('G');uart_tx_raw('0');uart_tx_raw(']'); // DEBUG: gpio done
 
   gic_percore_init();
-  uart_tx_raw('[');uart_tx_raw('G');uart_tx_raw('1');uart_tx_raw(']'); // DEBUG: gic_percore_init done
 
   gentimer_init(&core1_clk_freq, hz);
-  uart_tx_raw('[');uart_tx_raw('G');uart_tx_raw('2');uart_tx_raw(']'); // DEBUG: gentimer_init done
 
   scheduler_init(1U, &core1_clk_freq, hz, &core1_tick_count);
-  uart_tx_raw('[');uart_tx_raw('G');uart_tx_raw('3');uart_tx_raw(']'); // DEBUG: scheduler_init done
 
   watchdog_core_task_start();
 
   TaskControlBlock *tcb;
   task_create(led16_task, 2048, TASK_PRIORITY_1, NULL, "led16", &tcb);
-  uart_tx_raw('[');uart_tx_raw('T');uart_tx_raw('1');uart_tx_raw(']'); // DEBUG: task16 created
   task_create(led20_task, 2048, TASK_PRIORITY_1, NULL, "led20", &tcb);
-  uart_tx_raw('[');uart_tx_raw('T');uart_tx_raw('2');uart_tx_raw(']'); // DEBUG: task20 created
   task_create(led21_task, 2048, TASK_PRIORITY_1, NULL, "led21", &tcb);
-  uart_tx_raw('[');uart_tx_raw('T');uart_tx_raw('3');uart_tx_raw(']'); // DEBUG: task21 created
-
-  uart_tx_raw('[');uart_tx_raw('R');uart_tx_raw('2');uart_tx_raw(']'); // DEBUG: tasks created, about to start scheduler
 
   arch_irq_enable();
-  scheduler_start();                                                   // never returns
+  scheduler_start();   // never returns
 }
 
 // Core 0 UART tasks — two independent producers at different periods.

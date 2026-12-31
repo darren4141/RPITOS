@@ -80,6 +80,8 @@ leave out the missed ticks.
   returns.
 - **Device interrupt:** `_irq_handler` checks `scheduler_switch_needed()` after
   the handler, so a task woken by an interrupt runs as soon as it ends.
+- **Another core:** `scheduler_wake()` and `scheduler_change_task_priority()` signal the
+  task's core if it should now switch, and `_irq_handler` there does so. See below.
 
 Only a tick counts as a tick. The other switches don't advance the tick count,
 the round-robin order, or the telemetry tick stream, because the host counts
@@ -88,10 +90,30 @@ each `PKT_TICK_STATE` as one tick of run time.
 A yield is harmless if the task was already woken before the `svc` runs: the
 scheduler just picks among the ready tasks as usual.
 
-Two wake-ups still wait for the next tick: a task on *another* core, and a wake
-made by a task that has IRQs masked.
+One wake-up still waits for the next tick: a task on the same core, woken by a task that
+has IRQs masked.
 
 The idle task sleeps in `wfi` until an interrupt arrives.
+
+## Waking a task on another core
+
+Each core only looks at its own ready lists, so a core that changes another's must tell it.
+Without that, the task waited for the other core's next tick: 520 us on average and 1000 us
+at worst. With the signal it takes about 40 us, and about 70 us at worst (`test/wakeups`).
+
+1. The waking core changes the ready list and compares it with what the other core is
+   running, all under that core's `scheduler_lock()`. The other core picks its tasks under
+   the same lock, so it either sees the new task or is signalled.
+2. If a more important task is ready, it calls `gic_send_wake_signal()`.
+3. `_irq_handler` on the other core clears the signal, *then* calls
+   `scheduler_switch_needed()`. A signal that arrives in between causes a second look, so
+   none is lost.
+
+Lowering a priority counts too: when a waiter gives up on a mutex, its owner on another core
+loses its boost, and a task that was ready all along may now outrank it.
+
+A core that hasn't started its scheduler is not signalled. A core with IRQs masked gets the
+signal when it unmasks them. Tasks never move between cores.
 
 ## Stack watermark check
 

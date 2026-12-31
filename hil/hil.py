@@ -14,6 +14,7 @@ Exit code: 0 passed, 1 a check failed, 2 the board or the rig is the problem.
 import argparse
 import configparser
 import contextlib
+import io
 import json
 import os
 import re
@@ -151,6 +152,7 @@ def watch(console, telemetry, seconds, done=None):
 def run_check(name, image, console, telemetry, log_dir):
     check = CHECKS[name]
     log_name = name.replace("/", "_")
+    report = io.StringIO()   # tables printed by the checks
     console.record, console.arrivals = b"", ()
     try:
         with open(log_dir / f"{log_name}.flash.log", "w", encoding="utf-8") as log:
@@ -158,14 +160,20 @@ def run_check(name, image, console, telemetry, log_dir):
         app = watch(console, telemetry, check.seconds, check.done)
         run = Run(app, telemetry.record if telemetry else None, check.seconds, timed_lines(console))
         # After a fault or reset, the other checks would only add noise.
-        problems = common(run) or check.func(run)
-        if check.board and not problems:
-            problems = send_commands(check.board, console)
+        with contextlib.redirect_stdout(report):
+            problems = common(run) or check.func(run)
+            if check.board and not problems:
+                problems = send_commands(check.board, console)
     finally:
         (log_dir / f"{log_name}.console.log").write_bytes(console.record)
         if telemetry:
             (log_dir / f"{log_name}.telemetry.bin").write_bytes(telemetry.record)
-    return problems, app
+
+    # Only now: a slow terminal could make us miss what the board is sending.
+    for line in app.strip().splitlines():
+        print(f"      | {line}")
+    print(report.getvalue(), end="")
+    return problems
 
 
 def read_config():
@@ -224,8 +232,9 @@ def main():
         if CHECKS[name].needs == "pca9685" and not args.pca9685:
             print(f"SKIP  {name}: no PCA9685 on this rig")
             continue
+        print(f"RUN   {name}")
         try:
-            problems, app = run_check(name, images[name], console, telemetry, args.logs)
+            problems = run_check(name, images[name], console, telemetry, args.logs)
         except RigError as e:
             raise RigError(f"{name}: {e}")
         print(f"{'FAIL' if problems else 'PASS'}  {name}")
@@ -233,9 +242,6 @@ def main():
             failed += 1
             for problem in problems:
                 print(f"      {problem}")
-            print("      last output:")
-            for line in app.splitlines()[-15:]:
-                print(f"      | {line}")
     print(f"\n{failed} failed. Full output is in {args.logs}")
     return 1 if failed else 0
 

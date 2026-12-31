@@ -33,14 +33,13 @@ would never be sitting in the mailbox park loop again, so the next
 requiring a physical power cycle to actually recover it (this was diagnosed
 the hard way; see `md/companion_core_soft_reset_plan.md`).
 
-`companion_core_reset_active()` fixes this: it SGIs every core released since
+`companion_core_reset_active()` fixes this: it interrupts every core released since
 the last call (tracked in a simple alive bitmask, set by
-`companion_core_start()`) with `COMPANION_CORE_PARK_SGI_ID`. An SGI is the
+`companion_core_start()`) through its mailbox 0. An interrupt is the
 only way to redirect a *running* core's PC without a hardware reset — one
 core cannot make another jump by writing shared memory alone, since the other
 core only reacts to what it fetches on its own. `startup.s`'s `_irq_handler`
-special-cases that SGI ID (alongside the existing timer/context-switch
-special case) and, instead of returning through the normal epilogue, diverts
+checks for that signal first and, instead of returning through the normal epilogue, diverts
 straight into `_companion_core_park$` — a park loop matching the bootstrap's
 `_sec_park$` shape, reusing the same `CORE_MAILBOX_ADDR` protocol so a fresh
 `companion_core_start()` after the reboot can release it again.
@@ -52,11 +51,11 @@ structure a companion core might still be touching mid-transition
 (`scheduler.c`'s per-core lists, `uart.c`'s ring buffer, task pools) lives in
 `.bss`, which the *next* boot's `zero_bss$` wipes before anything reads it
 again, and core 0 doesn't touch any of that shared state itself between
-sending the SGI and jumping to the bootloader.
+sending the signal and jumping to the bootloader.
 
 ## Park stack
 
-`_companion_core_park$` (the SGI diversion target above) needs a stack to
+`_companion_core_park$` (the diversion target above) needs a stack to
 run on, but it must not reuse the abandoned task's own stack: that stack's
 remaining headroom depends entirely on how deep the interrupted task
 happened to be when the IPI landed, and the fresh bring-up chain it's about
@@ -76,7 +75,7 @@ because `startup.s` needs to reach it by symbol name (same pattern as
 
 `g_core_alive_mask` tracks which cores have been released (bit N = core N
 released, not yet reset) so `companion_core_reset_active()` knows who to
-SGI. Only core 0 ever calls `companion_core_start()`/
+interrupt. Only core 0 ever calls `companion_core_start()`/
 `companion_core_reset_active()` in every current sample, so a plain
 `volatile` is enough — same single-writer reasoning as `uart_task_started`
 in `uart.c`.

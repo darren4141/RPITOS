@@ -123,8 +123,11 @@ Runs take turns: one waits up to 15 minutes if another is using the board.
 | 1 | A sample ran but its output was wrong, or it crashed or reset |
 | 2 | The rig: port missing or busy, image not built, or the board did not take the image |
 
-Full output of each sample is saved in `build/hil/`. `remote.py` copies it back to the
-development PC, and also exits with 1 if the build fails and 255 if SSH cannot connect.
+After each sample ends, what the app printed is shown with `|` in front of each line, then
+the result. It isn't shown live, because a slow terminal could make the laptop miss output.
+
+The full output, including the bootloader's, is saved in `build/hil/`. `remote.py` copies it
+back to the development PC, and also exits with 1 if the build fails and 255 if SSH cannot connect.
 
 ## When the board stops responding
 

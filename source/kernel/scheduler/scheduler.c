@@ -6,6 +6,7 @@
 #include "arch.h"
 #include "companion_core.h"
 #include "dfu_trigger.h"
+#include "gic.h"
 #include "interrupts.h"
 #include "spinlock.h"
 #include "telemetry.h"
@@ -277,9 +278,8 @@ void scheduler_switch_context(void)
   scheduler_unlock(core_id);
 }
 
-uint32_t scheduler_switch_needed(void)
+static uint32_t scheduler_core_needs_switch(uint32_t core_id)
 {
-  uint32_t core_id = companion_core_id();
   const TaskControlBlock *current = p_task_control_block[core_id];
 
   if (current == NULL) {
@@ -291,6 +291,20 @@ uint32_t scheduler_switch_needed(void)
     }
   }
   return 0U;
+}
+
+uint32_t scheduler_switch_needed(void)
+{
+  return scheduler_core_needs_switch(companion_core_id());
+}
+
+// Call after changing core_id's ready list, with its lock still held. The calling
+// core needs no signal: it checks for itself once it has released its locks.
+static void scheduler_signal_core(uint32_t core_id)
+{
+  if ((core_id != companion_core_id()) && (scheduler_core_needs_switch(core_id) != 0U)) {
+    gic_send_wake_signal(core_id);
+  }
 }
 
 void scheduler_yield_if_needed(void)
@@ -422,6 +436,7 @@ void scheduler_wake(TaskControlBlock *tcb)
 
   scheduler_remove_from_blocked_list(tcb);
   scheduler_add_to_ready_list(&tcb);
+  scheduler_signal_core(tcb->core_id);
 #ifdef RTOS_TELEMETRY
   telemetry_report_task_unblocked(tcb->task_id, tcb->core_id);
 #endif
@@ -509,6 +524,7 @@ void scheduler_change_task_priority(TaskControlBlock *tcb, TaskPriorityLevel new
   if (in_ready) {
     scheduler_add_to_ready_list(&tcb);
     tcb->current_state = saved_state;   // restore RUNNING if it was running when boosted
+    scheduler_signal_core(tcb->core_id);
   }
 }
 

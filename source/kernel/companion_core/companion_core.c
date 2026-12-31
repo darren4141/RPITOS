@@ -67,7 +67,7 @@ void companion_core_reset_active(void)
 {
   for (uint32_t core_id = 1U; core_id < COMPANION_CORE_MAX_CORES; core_id++) {
     if (g_core_alive_mask & (1U << core_id)) {
-      gic_send_mailbox_ipi(core_id);
+      gic_send_park_signal(core_id);
     }
   }
   g_core_alive_mask = 0;

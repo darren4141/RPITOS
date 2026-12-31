@@ -109,13 +109,11 @@ void kmain(void)
   jtag_gpio_init();
 
   uart_init(&uart_config);
-  uart_print("\r\n=== priority inheritance mutex demo ===\r\n"
+  uart_print("\r\n=== preemption demo ===\r\n"
              "LOW=priority1  MID=priority2  HIGH=priority3\r\n"
-             "LOW holds mutex and busy-spins for 300 ms.\r\n"
-             "HIGH blocks ~100 ms into that window.\r\n"
-             "With inheritance: LOW is boosted to priority3 when HIGH blocks,\r\n"
-             "MID goes silent until LOW releases.  Timestamps in ms.\r\n"
-             "To observe priority inversion: change mutex_set_inheritance to 0.\r\n\r\n");
+             "LOW is busy almost all the time and prints a counter.\r\n"
+             "MID and HIGH interrupt it every 50 ms and 1300 ms.\r\n"
+             "Their timestamps are in ms.\r\n\r\n");
 
   scheduler_init(0, &clk_freq, hz, &tick_count);
   uart_task_start();
