@@ -147,6 +147,10 @@ If the app includes `command_server`, a `board` function can also send it comman
 (`scripts/board.py`). It runs after the other checks pass, because answering takes CPU
 time that would disturb them.
 
+To compare the app's clock with the PC's, use `run.lines`, which has the time each line
+arrived. A single line can arrive a few milliseconds late, so fit a line through many, as
+`test_timing` does.
+
 Search for values, not whole lines. `uart_printf()` sends 31 characters at a time, so
 another core's output can land in the middle of a line, and bytes are dropped when the
 transmit buffer is full. `preemption` does that on purpose.

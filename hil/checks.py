@@ -13,7 +13,8 @@ from collections import namedtuple
 # app:       console text from the moment the bootloader started the app
 # telemetry: raw bytes from the telemetry UART, or None if it isn't connected
 # seconds:   how long the app was watched
-Run = namedtuple("Run", "app telemetry seconds")
+# lines:     (arrival time in s, line) for each line of console text
+Run = namedtuple("Run", "app telemetry seconds lines", defaults=[()])
 
 # needs: "telemetry" or "pca9685" if the check is pointless without it
 # done:  text that ends the run early; `seconds` is then the time limit
@@ -256,6 +257,38 @@ def test_locks(run):
     return problems
 
 
+TIMING_CASES = ["early_tick", "create_switch", "missed_ticks"]
+CLOCK_LOADS = ["idle", "switching", "masked"]
+MAX_SKEW = 0.05   # percent
+
+
+def skew(times, values):
+    """How much faster than `times` the clock `values` runs, in percent (least squares)."""
+    mean_t, mean_v = sum(times) / len(times), sum(values) / len(values)
+    slope = (sum((t - mean_t) * (v - mean_v) for t, v in zip(times, values))
+             / sum((t - mean_t) ** 2 for t in times))
+    return (slope - 1) * 100
+
+
+def test_timing(run):
+    problems = test_cases(run.app, "timing", TIMING_CASES)
+    for load in CLOCK_LOADS:
+        readings = [(arrived, int(m[1]) / 1e3, int(m[2]) / 1e6) for arrived, line in run.lines
+                    if (m := re.search(rf"clock {load} (\d+) (\d+)", line))]
+        if len(readings) < 95:
+            problems.append(f"{load}: {len(readings)} clock readings, expected 101")
+            continue
+        arrived, ticks, counter = zip(*readings)
+        tick_skew, counter_skew = skew(arrived, ticks), skew(arrived, counter)
+        print(f"      {load}: ticks {tick_skew:+.3f}%, hardware counter {counter_skew:+.3f}% against the PC")
+        if abs(counter_skew) > MAX_SKEW:
+            problems.append(f"{load}: the hardware counter is off by {counter_skew:+.3f}%, so this "
+                            "measurement can't be trusted")
+        elif abs(tick_skew) > MAX_SKEW:
+            problems.append(f"{load}: ticks are off by {tick_skew:+.3f}%, allowed {MAX_SKEW}%")
+    return problems
+
+
 def test_memory(run):
     app = run.app
     problems = test_cases(app, "memory", MEMORY_CASES)
@@ -344,4 +377,5 @@ CHECKS = {
     "test/memory": Check(test_memory, 60, done=r"memory: done, \d+ failed\r\n",
                          board=test_memory_commands),
     "test/locks": Check(test_locks, 60, done=r"locks: done, \d+ failed\r\n"),
+    "test/timing": Check(test_timing, 60, done=r"timing: done, \d+ failed\r\n"),
 }

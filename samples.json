@@ -12,6 +12,7 @@
     "rtos/multicore_full_demo",
     "rtos/pwm_fade_demo",
     "test/memory",
-    "test/locks"
+    "test/locks",
+    "test/timing"
   ]
 }
