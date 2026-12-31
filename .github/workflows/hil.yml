@@ -19,12 +19,19 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # Python steps run the same on a Windows or Linux laptop. On Windows the build
+      # needs the Bash that comes with Git, which is not on the path.
       # 64-bit only, like the board. build.yml covers both architectures.
       - name: Build
-        shell: bash
-        run: make ARCH=arm64 -j"$(nproc)" --output-sync=target
+        shell: python
+        run: |
+          import os, shutil, subprocess, sys
+          from pathlib import Path
+          bash = "bash"
+          if os.name == "nt":
+              bash = str(Path(shutil.which("git")).parents[1] / "bin" / "bash.exe")
+          sys.exit(subprocess.call([bash, "-c", f"make -s ARCH=arm64 -j{os.cpu_count()} --output-sync=target"]))
 
-      # A Python step runs the same on a Windows or Linux laptop.
       - name: Test on the board
         shell: python
         run: |
