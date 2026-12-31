@@ -25,7 +25,10 @@ clock switching 5000 5000012
 with the PC's:
 
 ```
-switching: ticks +0.001%, hardware counter +0.001% against the PC
+Skew vs PC      Ticks    Counter
+idle          +0.007%    +0.006%
+switching     +0.002%    +0.002%
+masked        -0.003%    -0.003%
 ```
 
 The hardware counter shows how well the measurement itself works. If it is off too, the PC

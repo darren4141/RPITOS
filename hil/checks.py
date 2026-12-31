@@ -272,6 +272,7 @@ def skew(times, values):
 
 def test_timing(run):
     problems = test_cases(run.app, "timing", TIMING_CASES)
+    print("      Skew vs PC      Ticks    Counter")
     for load in CLOCK_LOADS:
         readings = [(arrived, int(m[1]) / 1e3, int(m[2]) / 1e6) for arrived, line in run.lines
                     if (m := re.search(rf"clock {load} (\d+) (\d+)", line))]
@@ -280,7 +281,7 @@ def test_timing(run):
             continue
         arrived, ticks, counter = zip(*readings)
         tick_skew, counter_skew = skew(arrived, ticks), skew(arrived, counter)
-        print(f"      {load}: ticks {tick_skew:+.3f}%, hardware counter {counter_skew:+.3f}% against the PC")
+        print(f"      {load:<10} {tick_skew:>+9.3f}% {counter_skew:>+9.3f}%")
         if abs(counter_skew) > MAX_SKEW:
             problems.append(f"{load}: the hardware counter is off by {counter_skew:+.3f}%, so this "
                             "measurement can't be trusted")
