@@ -158,7 +158,7 @@ _vectors:
 _irq_handler:
     save_task
 
-    // Signals from other cores bypass the GIC, so check them first.
+    // Check for signals from other cores first. They need no GICC_IAR read.
     ldr  x0, =LOCAL_IRQ_SRC
     ldr  w1, [x0, x19, lsl #2]
     tbnz w1, #4, _park_request
@@ -225,7 +225,7 @@ _sync_entry:
     b    _irq_return
 
 // Another core made a task ready here. Clear the signal before looking, so one that
-// arrives meanwhile causes another look. The GIC isn't involved: no EOIR.
+// arrives meanwhile causes another look. GICC_IAR was never read: no EOIR.
 _wake_request:
     ldr  x0, =LOCAL_MBOX1_CLR
     add  x0, x0, x19, lsl #4

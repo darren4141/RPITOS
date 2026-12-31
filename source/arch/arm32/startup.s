@@ -154,9 +154,8 @@ _irq_handler:
                                  @ address / scratch), must survive the switch (see docs.md)
 
 
-    @ Check this core's ARM Local mailbox 0 BEFORE the GIC IAR read — the
-    @ companion-core IPI bypasses the GIC entirely and would never show up
-    @ via GICC_IAR (see docs.md / gic/docs.md).
+    @ Check for signals from other cores BEFORE the GIC IAR read: which mailbox
+    @ was written shows only in this register (see docs.md / gic/docs.md).
     mrc  p15, 0, r5, c0, c0, 5   @ MPIDR
     and  r5, r5, #0x3            @ this core's id — kept in r5 (callee-saved) for
                                  @ mailbox_park_request$ and switch_task
@@ -214,7 +213,7 @@ irq_done$:
     rfeia sp!
 
 @ Another core made a task ready here. Clear the signal before looking, so one that
-@ arrives meanwhile causes another look. The GIC isn't involved: no EOIR.
+@ arrives meanwhile causes another look. GICC_IAR was never read: no EOIR.
 wake_request$:
     ldr  r0, =0xFF8000C4         @ ARM_LOCAL_BASE + Core0 Mailbox1 RDCLR
     mvn  r1, #0

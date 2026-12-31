@@ -42,7 +42,7 @@ uint32_t companion_core_id(void);
  * @note For use before a DFU/software reboot (see reset.c's enter_bootloader()),
  * so a core that's still running its old entry function doesn't miss the next
  * companion_core_start() call after reboot and require a physical power cycle.
- * Sends each alive core an ARM Local mailbox 0 IPI (gic_send_mailbox_ipi()) —
+ * Signals each alive core through its ARM Local mailbox 0 (gic_send_park_signal()) —
  * fire-and-forget, does not wait for confirmation the core actually parked.
  * See companion_core/docs.md's "Race window" note for why that's safe here.
  */

@@ -309,9 +309,10 @@ def test_wakeups(run):
         print(f"      {name:<12} {low:>8.1f}  {average:>8.1f}  {high:>8.1f}")
         if high > MAX_WAKE_US:
             problems.append(f"{name}: a wake-up took {high:.1f} us, allowed {MAX_WAKE_US}")
-    for pair, rounds, worst in re.findall(r"storm (\d): rounds (\d+), worst (\d+)", run.app):
+    for pair, rounds, ms, worst in re.findall(r"storm (\d): rounds (\d+) in (\d+) ms, worst (\d+)",
+                                              run.app):
         slowest = int(worst) / 1e3
-        print(f"      storm {pair}: {rounds} round trips in 2 s, slowest {slowest:.1f} us")
+        print(f"      storm {pair}: {rounds} round trips in {ms} ms, slowest {slowest:.1f} us")
         if slowest > MAX_STORM_US:
             problems.append(f"storm {pair}: a round trip took {slowest:.1f} us, allowed {MAX_STORM_US}")
     return problems

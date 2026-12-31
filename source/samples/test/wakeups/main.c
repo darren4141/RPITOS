@@ -16,7 +16,6 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define BUSY_PRIORITY    TASK_PRIORITY_1
 #define LOW              TASK_PRIORITY_1
 #define MIDDLE           TASK_PRIORITY_2
 #define RUNNER_PRIORITY  TASK_PRIORITY_3
@@ -254,14 +253,16 @@ static void measure(const char *name, uint32_t from_core, bool busy, bool use_mu
   uint32_t to_core = 1U - from_core;
   stop_busy = false;
   if (busy) {
-    start_on(to_core, busy_task, BUSY_PRIORITY, NULL);
+    start_on(to_core, busy_task, LOW, NULL);
   }
   begin_measuring();
   start_on(to_core, use_mutex ? mutex_waiter_task : sem_waiter_task, HIGH, NULL);
   start_on(from_core, use_mutex ? mutex_giver_task : sem_giver_task, HIGH, NULL);
   wait_for_tasks(2U);
-  stop_busy = true;
-  wait_for_tasks(busy ? 1U : 0U);
+  if (busy) {
+    stop_busy = true;
+    wait_for_tasks(1U);
+  }
   report(name);
 }
 
@@ -502,8 +503,9 @@ static void storm_ping_task(void *params)
   while (!stop_storm) {
     uint64_t begin = arch_counter_read();
     semaphore_give(&pair->ping);
-    if (semaphore_take(&pair->pong, WAIT_LIMIT_MS) != E_OK) {
-      CHECK(false);
+    StatusCode answered = semaphore_take(&pair->pong, WAIT_LIMIT_MS);
+    CHECK(answered == E_OK);
+    if (answered != E_OK) {
       break;
     }
     uint64_t took = arch_counter_read() - begin;
@@ -548,7 +550,8 @@ static void test_storm(void)
   wait_for_tasks(2U * STORM_PAIRS);
 
   for (uint32_t i = 0; i < STORM_PAIRS; i++) {
-    uart_printf("storm %u: rounds %u, worst %u\r\n", i, storm[i].rounds, counts_to_ns(storm[i].worst));
+    uart_printf("storm %u: rounds %u in %u ms, worst %u\r\n", i, storm[i].rounds, STORM_MS,
+                counts_to_ns(storm[i].worst));
     CHECK((storm[i].rounds - storm[i].answers) <= 1U);
   }
   CHECK((core1_ticks + 1U >= ticks) && (core1_ticks <= ticks + 1U));   // both ticks kept going

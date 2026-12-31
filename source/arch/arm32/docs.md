@@ -111,15 +111,13 @@ a leaf-function return would then jump into arbitrary data (e.g. another
 task's stack) and trap as Undefined.
 
 **Mailbox check before GIC IAR.** Before reading `GICC_IAR`, the handler
-checks this core's ARM Local mailbox 0 (Core*N* IRQ Source register, bit 4).
-The companion-core IPI (`gic_send_mailbox_ipi()`, used by
-`companion_core_reset_active()`) is a separate, non-GIC signal — `GICD_IGROUPR`
-is confirmed write-ignored from this Non-secure-only OS, so a GIC SGI can
-never be delivered here, and this bypasses the GIC entirely (same reasoning
-as `CORE_TIMER_IRQCNTL` for the timer; see `gic/docs.md`). Because it never
-goes through the GIC, it would never show up via `GICC_IAR` — it has to be
-checked independently or a pending IPI would be silently missed as
-"spurious" and dropped.
+checks this core's IRQ Source register for signals from other cores. They reach
+the core as GIC interrupt 31, but only this register says which mailbox was
+written, and clearing the mailbox ends the interrupt without `GICC_IAR` or
+`GICC_EOIR`. See `gic/docs.md`.
+
+Mailbox 0 (bit 4) asks the core to park: `gic_send_park_signal()`, used by
+`companion_core_reset_active()`.
 
 Mailbox 1 (bit 5) is checked next: another core made a task ready here.
 `wake_request$` clears it, then switches if `scheduler_switch_needed()`. See

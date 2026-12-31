@@ -34,16 +34,11 @@ void gic_disable(void);
 void gic_enable_spi(uint32_t intid, uint8_t priority);
 
 /**
- * @brief Send a targeted IPI to one specific core via its ARM Local mailbox 0.
- * @note Not a GIC interrupt — GICD_IGROUPR (which decides Group 0/Secure vs.
- * Group 1/Non-secure for GIC interrupts, including SGIs) is confirmed
- * write-ignored from this Non-secure-only OS, so a GIC SGI can never be
- * delivered here; this bypasses the GIC entirely via the same ARM Local
- * mechanism CORE_TIMER_IRQCNTL already uses for the timer. See
- * companion_core/docs.md and companion_core_soft_reset_plan.md for the full
- * investigation. The target core must have called gic_percore_init() first.
+ * @brief Make another core stop what it is doing and park, via its ARM Local mailbox 0.
+ * @note Not a GIC SGI: those can't be delivered on this board, see docs.md. The
+ * target core must have called gic_percore_init() first.
  */
-void gic_send_mailbox_ipi(uint32_t target_core);
+void gic_send_park_signal(uint32_t target_core);
 
 /**
  * @brief Make another core check whether it should switch tasks, via its ARM Local mailbox 1.

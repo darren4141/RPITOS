@@ -80,6 +80,8 @@ leave out the missed ticks.
   returns.
 - **Device interrupt:** `_irq_handler` checks `scheduler_switch_needed()` after
   the handler, so a task woken by an interrupt runs as soon as it ends.
+- **Another core:** `scheduler_wake()` and `scheduler_change_task_priority()` signal the
+  task's core if it should now switch, and `_irq_handler` there does so. See below.
 
 Only a tick counts as a tick. The other switches don't advance the tick count,
 the round-robin order, or the telemetry tick stream, because the host counts
@@ -87,9 +89,6 @@ each `PKT_TICK_STATE` as one tick of run time.
 
 A yield is harmless if the task was already woken before the `svc` runs: the
 scheduler just picks among the ready tasks as usual.
-
-- **Another core:** `scheduler_wake()` and `scheduler_change_task_priority()` signal the
-  task's core if it should now switch, and `_irq_handler` there does so. See below.
 
 One wake-up still waits for the next tick: a task on the same core, woken by a task that
 has IRQs masked.
@@ -100,7 +99,7 @@ The idle task sleeps in `wfi` until an interrupt arrives.
 
 Each core only looks at its own ready lists, so a core that changes another's must tell it.
 Without that, the task waited for the other core's next tick: 520 us on average and 1000 us
-at worst. With the signal it takes about 40 us, and under 70 us at worst (`test/wakeups`).
+at worst. With the signal it takes about 40 us, and about 70 us at worst (`test/wakeups`).
 
 1. The waking core changes the ready list and compares it with what the other core is
    running, all under that core's `scheduler_lock()`. The other core picks its tasks under

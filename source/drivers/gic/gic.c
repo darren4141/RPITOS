@@ -18,7 +18,7 @@
 
 #define CORE_TIMER_IRQCNTL(n) (*(volatile uint32_t *)(ARM_LOCAL_BASE + 0x40 + (n) * 4))
 
-// ARM Local per-core mailboxes — companion-core IPI signal, bypasses GIC entirely (see docs.md)
+// ARM Local per-core mailboxes — signals between cores, delivered as PPI 31 (see docs.md)
 #define CORE_MBOX_IRQCNTL(n)  (*(volatile uint32_t *)(ARM_LOCAL_BASE + 0x50 + (n) * 4))
 #define CORE_MBOX0_SET(n)     (*(volatile uint32_t *)(ARM_LOCAL_BASE + 0x80 + (n) * 0x10))
 #define CORE_MBOX1_SET(n)     (*(volatile uint32_t *)(ARM_LOCAL_BASE + 0x84 + (n) * 0x10))
@@ -46,8 +46,11 @@ void gic_percore_init(void)
   // (PPI 31), which carry the mailbox signals — see docs.md.
   gicd[GICD_ISENABLER(0)] = (1U << 30) | (1U << 31);
 
-  // 2. Give both the same priority: bytes 2 and 3 of IPRIORITYR7 (IDs 28-31).
-  gicd[GICD_IPRIORITYR(7)] = (gicd[GICD_IPRIORITYR(7)] & 0x0000FFFFU) | 0x80800000U;
+  // 2. Give both the same priority. IDs 30 and 31 are neighbouring bytes of one register.
+  uint32_t pri_reg = 30 / 4;
+  uint32_t pri_shift = (30 % 4) * 8;
+  gicd[GICD_IPRIORITYR(pri_reg)] =
+    (gicd[GICD_IPRIORITYR(pri_reg)] & ~(0xFFFFU << pri_shift)) | (0x8080U << pri_shift);
 
   // 3. Set this core's CPU interface priority mask — allow all priorities
   gicc[GICC_PMR] = 0xFF;
@@ -55,9 +58,8 @@ void gic_percore_init(void)
   // 4. Enable this core's CPU interface
   gicc[GICC_CTLR] = 1;
 
-  // 5. Route nCNTPNSIRQ to this core's IRQ via the ARM Local controller (one
-  // distinct MMIO address per core), not the GIC's own PPI 30 path — see
-  // docs.md for why.
+  // 5. Also route nCNTPNSIRQ via the ARM Local controller (one distinct MMIO
+  // address per core) — see docs.md.
   CORE_TIMER_IRQCNTL(companion_core_id()) |= (1 << 1);   // nCNTPNSIRQ → this core's IRQ
 
   // 6. Enable this core's ARM Local mailbox IRQs — signals from other cores (see docs.md)
@@ -93,9 +95,9 @@ void gic_enable_spi(uint32_t intid, uint8_t priority)
   arch_dsb();
 }
 
-void gic_send_mailbox_ipi(uint32_t target_core)
+void gic_send_park_signal(uint32_t target_core)
 {
-  // Any nonzero value triggers the target core's mailbox 0 IRQ; value carries no meaning (see docs.md)
+  // Any nonzero value raises the target core's mailbox IRQ; it carries no meaning.
   CORE_MBOX0_SET(target_core) = 1U;
 
   arch_dsb();
@@ -115,7 +117,7 @@ void gic_disable(void)
   gicc[GICC_CTLR] = 0;                                   // this core's CPU interface only — GICD_CTLR is left alone (shared by every other core)
 
   CORE_TIMER_IRQCNTL(companion_core_id()) &= ~(1U << 1); // undo nCNTPNSIRQ → this core's IRQ routing
-  CORE_MBOX_IRQCNTL(companion_core_id()) &= ~CORE_MBOX_IRQS;
+  CORE_MBOX_IRQCNTL(companion_core_id()) &= ~CORE_MBOX_IRQS;       // undo mailbox IRQ routing
 
   arch_dsb();
 }
