@@ -170,7 +170,7 @@ def run_check(name, image, console, telemetry, log_dir):
             (log_dir / f"{log_name}.telemetry.bin").write_bytes(telemetry.record)
 
     # Only now: a slow terminal could make us miss what the board is sending.
-    for line in app.splitlines():
+    for line in app.strip().splitlines():
         print(f"      | {line}")
     print(report.getvalue(), end="")
     return problems
