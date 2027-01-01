@@ -1,8 +1,8 @@
 # hil
 
 Hardware-in-the-loop tests. A laptop flashes each RTOS sample onto a real CM4
-over UART, reads what it prints, and checks it. Started from the development PC with one
-command.
+over UART, reads what it prints, and checks it. Runs on every push through GitHub
+Actions, or from the development PC with one command.
 
 | File | Purpose |
 |---|---|
@@ -10,6 +10,7 @@ command.
 | `hil.py` | Runs on the laptop. Flashes, records and reports. Uses `scripts/dfu_flash.py` for the transfer |
 | `checks.py` | What each sample's output must look like |
 | `setup.sh` | Prepares a Linux laptop |
+| `../.github/workflows/hil.yml` | Builds and tests every push on the laptop |
 
 ## Wiring
 
@@ -98,7 +99,7 @@ without asking for a password (`ssh-copy-id you@laptop` for a Linux laptop):
 git config rpitos.hil you@laptop
 ```
 
-Then, before merging:
+Then, to test before pushing:
 
 ```bash
 python hil/remote.py                 # every sample
@@ -115,6 +116,69 @@ than opening the SSH port on the router.
 Runs take turns: one waits up to 15 minutes if another is using the board.
 `dfu_flash.py` does not take this lock, so don't use it during a run.
 
+## Connecting GitHub
+
+1. Do "Security" below first.
+2. On GitHub, open Settings > Actions > Runners > New self-hosted runner > Linux.
+3. On the laptop, create an account for the jobs that can only use the serial ports, and
+   switch to it:
+
+   ```bash
+   sudo useradd --create-home --shell /bin/bash --groups dialout hil-runner
+   sudo -iu hil-runner
+   ```
+
+   Run the page's Download commands. For `config.sh`, add the label the workflow looks for:
+
+   ```bash
+   ./config.sh --url https://github.com/darren4141/RPITOS --token TOKEN_FROM_THE_PAGE --labels rpitos-hil --unattended
+   exit
+   ```
+
+4. Install it as a service, so it starts with the laptop:
+
+   ```bash
+   sudo bash -c 'cd /home/hil-runner/actions-runner && ./svc.sh install hil-runner && ./svc.sh start'
+   ```
+
+On Windows, choose Windows on that page and run its Download commands in an
+administrator PowerShell, after installing the build tools above. This replaces steps 3
+and 4; the service runs as the limited `NETWORK SERVICE` account:
+
+```powershell
+.\config.cmd --url https://github.com/darren4141/RPITOS --token TOKEN_FROM_THE_PAGE --labels rpitos-hil --runasservice --unattended
+```
+
+Every push then builds the 64-bit images on the laptop and tests them on the board. The
+result shows on the commit and its pull request.
+
+## Blocking merges on a failed test
+
+Once `hil.yml` is on `master` and has passed there, open Settings > Rules > Rulesets, edit
+the rule for `master`, and add `hil` to its required status checks.
+
+- Keep `build-samples` required too. It builds both architectures on GitHub's machines.
+- Don't add `hil` before `hil.yml` is on `master`: branches without the file never
+  report the check, so they could not merge.
+- If the laptop is off, merging waits. A job that waits a day is cancelled.
+- The test runs the branch as pushed, not the result of merging it.
+- Pull requests from forks never get this check, so push their commits to a branch here
+  after reviewing them.
+
+## Security
+
+The repo is public, so anyone can open a pull request that adds a workflow asking for
+this runner. Leaving `pull_request` out of `hil.yml` does not stop that, because the
+pull request can bring its own workflow file.
+
+**Set Settings > Actions > General > Approval for running fork pull request workflows
+to "Require approval for all external contributors"**, and read the workflow changes
+before approving a run. The default only asks for first-time contributors.
+
+As a second layer, jobs run under a limited account without administrator rights. It can
+still reach the local network and any VPN the laptop is on, such as Tailscale, so keep
+nothing private on the laptop and limit what the VPN lets it reach.
+
 ## Results
 
 | Exit code | Meaning |
@@ -126,8 +190,9 @@ Runs take turns: one waits up to 15 minutes if another is using the board.
 After each sample ends, what the app printed is shown with `|` in front of each line, then
 the result. It isn't shown live, because a slow terminal could make the laptop miss output.
 
-The full output, including the bootloader's, is saved in `build/hil/`. `remote.py` copies it
-back to the development PC, and also exits with 1 if the build fails and 255 if SSH cannot connect.
+The full output, including the bootloader's, is saved in `build/hil/`, and as `hil-logs` on
+the GitHub run. `remote.py` copies it back to the development PC, and also exits with 1 if
+the build fails and 255 if SSH cannot connect.
 
 ## When the board stops responding
 

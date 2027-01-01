@@ -1,0 +1,47 @@
+name: HIL
+
+# Never add pull_request here: this repo is public, and that would run
+# strangers' code on the laptop. See hil/docs.md, "Security".
+on:
+  push:
+    branches: ["**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # The branch rule on master refers to this job by name; rename both together.
+  hil:
+    if: github.repository == 'darren4141/RPITOS'
+    runs-on: [self-hosted, rpitos-hil]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      # Python steps run the same on a Windows or Linux laptop. On Windows the build
+      # needs the Bash that comes with Git, which is not on the path.
+      # 64-bit only, like the board. build.yml covers both architectures.
+      - name: Build
+        shell: python
+        run: |
+          import os, shutil, subprocess, sys
+          from pathlib import Path
+          bash = "bash"
+          if os.name == "nt":
+              bash = str(Path(shutil.which("git")).parents[1] / "bin" / "bash.exe")
+          sys.exit(subprocess.call([bash, "-c", f"make -s ARCH=arm64 -j{os.cpu_count()} --output-sync=target"]))
+
+      - name: Test on the board
+        shell: python
+        run: |
+          import subprocess, sys
+          sys.exit(subprocess.call([sys.executable, "hil/hil.py", "--wait", "900"]))
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: hil-logs
+          path: build/hil
+          if-no-files-found: ignore
+          retention-days: 14
