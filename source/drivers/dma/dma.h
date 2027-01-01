@@ -3,6 +3,7 @@
 
 #include <stdint.h>
 
+#include "arch.h"
 #include "status.h"
 
 // BCM2711 legacy DMA controller (channels 0-14). See docs.md for the channel
@@ -68,7 +69,7 @@ typedef struct {
 // Only valid for RAM addresses (e.g. a DMA source buffer). NOT valid for
 // peripheral MMIO registers — see PERIPHERAL_BUS_ADDRESS() below for those.
 #define DMA_BUS_ALIAS          0xC0000000U
-#define BUS_ADDRESS(a)         (((uint32_t)(uintptr_t)(a) & ~0xC0000000U) | DMA_BUS_ALIAS)
+#define BUS_ADDRESS(a)         (((uint32_t)arch_virt_to_phys(a) & ~0xC0000000U) | DMA_BUS_ALIAS)
 
 // VideoCore bus alias for a low-peripheral-mode MMIO register (BCM2711
 // ARM-physical 0xFCxxxxxx/0xFExxxxxx <-> VC bus 0x7Exxxxxx — same low 24

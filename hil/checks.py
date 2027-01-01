@@ -18,9 +18,10 @@ Run = namedtuple("Run", "app telemetry seconds lines", defaults=[()])
 
 # needs: "telemetry" or "pca9685" if the check is pointless without it
 # done:  text that ends the run early; `seconds` is then the time limit
+# fault: the app must end with this fault report, and then reset
 # board: extra check that sends commands, run only if everything else passed. Gets a
 #        Board and a function returning the app's text so far, without the answers
-Check = namedtuple("Check", "func seconds needs done board", defaults=[None, None, None])
+Check = namedtuple("Check", "func seconds needs done board fault", defaults=[None] * 4)
 
 RESET_TEXT = re.compile(r"boot: rpitos bootloader|bootstrap: starting")
 FAULT_TEXT = re.compile(r"PC=\S+ A=\S+ S=\S+ K=\S+|EXCEPTION: .*")
@@ -56,14 +57,27 @@ def every(name, times, period, tolerance, at_least):
     return problems
 
 
-def common(run):
+def common(run, expected_fault=None):
     """Checks that apply to every app."""
+    if expected_fault:
+        return ends_in_fault(run.app, expected_fault)
     problems = []
     fault = FAULT_TEXT.search(run.app)
     if fault:
         problems.append(f"CPU fault: {fault.group(0)}")
     if RESET_TEXT.search(run.app):
         problems.append("the board reset while the app was running")
+    return problems
+
+
+def ends_in_fault(app, expected):
+    problems = []
+    faults = FAULT_TEXT.findall(app)
+    reports = re.findall(r"FAULT: (.*?)\r", app)
+    if len(faults) != 1 or reports != [expected]:
+        problems.append(f"expected one fault, '{expected}', but got {reports or faults or 'none'}")
+    if not RESET_TEXT.search(app.partition("FAULT: ")[2]):
+        problems.append("the board did not reset after the fault")
     return problems
 
 
@@ -395,6 +409,16 @@ def telemetry(data, seconds):
     return problems
 
 
+MMU_CASES = ["map", "no_write_and_run", "cores", "lock", "ring", "dma", "emmc", "mailbox", "timer"]
+
+
+def test_mmu(run):
+    problems = test_cases(run.app, "mmu", MMU_CASES)
+    if "PIO fallback" in run.app:
+        problems.append("eMMC DMA failed, so the slower copy by the CPU was used")
+    return problems
+
+
 CHECKS = {
     "full_demo": Check(full_demo, 10, board=full_demo_commands),
     "heavy_overlap": Check(queue_and_semaphore, 10),
@@ -408,5 +432,8 @@ CHECKS = {
                          board=test_memory_commands),
     "test/locks": Check(test_locks, 60, done=r"locks: done, \d+ failed\r\n"),
     "test/timing": Check(test_timing, 60, done=r"timing: done, \d+ failed\r\n"),
+    # Not last: it ends in a crash, and would repeat that until the next update.
+    # 75 s: if it hangs, its own 60 s limit resets the board first.
+    "test/mmu": Check(test_mmu, 75, fault="interrupt stack overflow, core 0"),
     "test/wakeups": Check(test_wakeups, 60, done=r"wakeups: done, \d+ failed\r\n"),
 }

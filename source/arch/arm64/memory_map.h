@@ -9,6 +9,11 @@
 #define APP_START_ADDR        0x80000   // bootloader loads app here
 #define CORE_MAILBOX_ADDR     0x7F300   // must match startup.s
 
+// Each core's stacks, including the guard page below. Must match app.ld, common.s, startup.s.
+#define STACK_GUARD_SIZE      0x1000
+#define BOOT_STACK_SLOT_SIZE  0x4000
+#define IRQ_STACK_SLOT_SIZE   0x2000
+
 // The 64-bit bootloader has its own eMMC slot, so the 32-bit one stays intact.
 #define EMMC_BOOTLOADER_SLOT_OFFSET 512U
 
