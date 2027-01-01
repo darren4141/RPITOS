@@ -88,6 +88,13 @@ their slot in the core mailbox until `companion_core_start()` fills it. Core 0
 clears the slots *before* releasing the cores; a core only clears its own slot
 when re-parking, because at first boot core 0 may already have filled it.
 
+## Memory layout
+
+`app.ld` starts code, constants and data on separate 4 KB pages, and leaves an unused
+page below every boot and IRQ stack. The MMU works in whole pages, so this lets it make
+code read-only and catch stack overflows. Nothing uses it yet: the MMU is still off. The
+padding makes an image up to about 8 KB bigger; the stack gaps only take RAM.
+
 ## Context switch
 
 An interrupt saves the task's registers in a 272-byte frame on the task's own

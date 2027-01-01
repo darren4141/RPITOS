@@ -43,6 +43,7 @@ void spinlock_acquire(Spinlock *lock)
     while (lock->choosing[i]) {
       arch_dmb();
     }
+    arch_dmb();   // a ticket read before choosing[i] could be out of date
 
     while (1) {
       uint32_t their_ticket = lock->ticket[i];

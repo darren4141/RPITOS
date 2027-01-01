@@ -21,12 +21,14 @@ SECTIONS {
 		*(.text.*)
 	}
 
-	.rodata : ALIGN(16) {
+	/* Code, constants and data start on new 4 KB pages, so the MMU can protect
+	   each differently. */
+	.rodata : ALIGN(0x1000) {
 		*(.rodata)
 		*(.rodata.*)
 	}
 
-	.data : ALIGN(16) {
+	.data : ALIGN(0x1000) {
 		*(.data)
 		*(.data.*)
 	}
@@ -41,10 +43,11 @@ SECTIONS {
 		_bss_end = .;
 	}
 
-	/* Per-core stacks, core 0 at the top. Sizes must match startup.s. */
-	.stacks (NOLOAD) : ALIGN(16) {
-		. += 4 * 0x2000; _boot_stack_top = .;
-		. += 4 * 0x1000; _irq_stack_top = .;
+	/* Per-core stacks, core 0 at the top. Each has an unused 4 KB page below it for
+	   the MMU to guard. Sizes must match common.s and startup.s. */
+	.stacks (NOLOAD) : ALIGN(0x1000) {
+		. += 4 * (0x1000 + 0x3000); _boot_stack_top = .;
+		. += 4 * (0x1000 + 0x1000); _irq_stack_top = .;
 	}
 
 	.debug_info     0 : { *(.debug_info) }

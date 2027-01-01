@@ -362,6 +362,7 @@ static void uart_tx_task(void *params)
     else {
       // Baseline: classic byte-by-byte PIO drain (spins on FR_TXFF per byte).
       while (p_uart_buf_right != p_uart_buf_left) {
+        arch_dmb();   // pairs with uart_channel_tx(); dma_start() does this for DMA
         p_uart_buf_left = (uint16_t)((p_uart_buf_left + 1) % UART_BUFFER_SIZE);
         uart_channel_tx_raw(channel, (uint8_t)uart_buf[p_uart_buf_left]);
       }
@@ -441,6 +442,7 @@ static void uart_channel_tx(uint8_t channel, uint8_t byte)
     return;   // buffer full, drop byte
   }
   uart_buf[next] = byte;
+  arch_dmb();   // uart_tx_task reads without the lock, maybe on another core
   p_uart_buf_right = next;
 }
 
