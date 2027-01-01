@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "arch.h"
 #include "crc.h"
 #include "emmc.h"
 
@@ -30,6 +31,11 @@ static uint32_t s_timeout_ticks;
 // that reads config fields (as opposed to derived state like s_timeout_ticks)
 // must check this before dereferencing it.
 static WatchdogConfig *s_config = NULL;
+
+#ifndef WATCHDOG_MINIMAL
+// Counter value after which kicks are ignored (max_uptime_s); 0 means never
+static uint64_t s_kick_deadline = 0U;
+#endif
 
 // ── WDT persistent metadata ───────────────────────────────────────────────────
 
@@ -147,6 +153,11 @@ StatusCode watchdog_init(WatchdogConfig *config)
   }
 
   s_config = config;
+#ifndef WATCHDOG_MINIMAL
+  if (config->max_uptime_s != 0U) {
+    s_kick_deadline = arch_counter_read() + ((uint64_t)config->max_uptime_s * arch_counter_freq());
+  }
+#endif
   watchdog_arm(config->timeout_s);
 
   emmc_init();   // idempotent — no-op if already initialized
@@ -161,6 +172,11 @@ StatusCode watchdog_init(WatchdogConfig *config)
 
 void watchdog_kick(void)
 {
+#ifndef WATCHDOG_MINIMAL
+  if ((s_kick_deadline != 0U) && (arch_counter_read() >= s_kick_deadline)) {
+    return;
+  }
+#endif
   PM_WDOG = PM_PASSWORD | s_timeout_ticks;
 }
 

@@ -32,6 +32,9 @@ monitor, just memory accesses that become visible to other cores in program
 order — which is exactly what Device-nGnRnE's strongly-ordered semantics
 already guarantee.
 
+The code doesn't rely on that order, though: it has a barrier between every two steps
+that must not swap, because an MMU turns RAM into Normal memory, which may reorder them.
+
 `choosing[]`/`ticket[]` are `uint32_t`, not a narrower type, to stay
 word-aligned/word-sized — Device-nGnRnE memory requires that (see
 `boot_chain.md`'s `StartPacket` comment for the same rule elsewhere in this

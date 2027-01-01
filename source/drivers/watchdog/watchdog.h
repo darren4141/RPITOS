@@ -68,6 +68,7 @@ typedef struct {
   WatchdogResetPolicy policy;
   int32_t tolerance;               // see WATCHDOG_RESET_TOLERANCE_INFINITE
   int64_t confirm_delay_ms;        // see WATCHDOG_CONFIRM_MANUAL
+  uint32_t max_uptime_s;           // ignore kicks after this long, forcing a reset; 0 = never. See docs.md
   bool multicore_mode;             // see docs.md "Multicore mode"
   CompanionCoreContext *companion_core_ctx;   // required when multicore_mode is true
 } WatchdogConfig;
@@ -134,6 +135,7 @@ void watchdog_arm(uint32_t timeout_s);
 
 /**
  * @brief Reset the countdown. Safe to call from any context — a single 32-bit MMIO write is atomic on Cortex-A72.
+ * @note Does nothing once WatchdogConfig.max_uptime_s has passed.
  */
 void watchdog_kick(void);
 

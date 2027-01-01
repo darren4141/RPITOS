@@ -1,7 +1,7 @@
 // Shared by every 64-bit image's startup file, which includes this first.
 // Each includer defines _start and the _vectors table. See docs.md.
 
-.equ BOOT_STACK_SHIFT, 13             // 8 KB per core — KEEP IN SYNC with app.ld
+.equ BOOT_STACK_SHIFT, 14             // 4 KB gap + 12 KB stack per core — KEEP IN SYNC with app.ld
 
 .macro core_id reg
     mrs  \reg, mpidr_el1

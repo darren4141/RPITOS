@@ -2,6 +2,7 @@
 
 #include <stdint.h>
 
+#include "arch.h"
 #include "dma.h"   // BUS_ADDRESS() — mailbox messages use the same VC-visible RAM alias as a DMA source
 #include "uart.h"
 
@@ -33,6 +34,7 @@ StatusCode mbox_property_call(volatile uint32_t *buf)
     return E_TIMED_OUT;
   }
 
+  arch_dsb();   // the message must be in RAM before the VC is told about it
   MBOX_WRITE = addr;
 
   uint32_t resp;
@@ -46,6 +48,7 @@ StatusCode mbox_property_call(volatile uint32_t *buf)
     }
     resp = MBOX_READ;
   } while (resp != addr);   // ignore responses on a channel/buffer we didn't send
+  arch_dsb();               // read the reply, not what was there before it
 
   if (buf[1] != MBOX_TAG_RESP_BIT) {
     return E_CORRUPTED;   // VC reported the overall request failed

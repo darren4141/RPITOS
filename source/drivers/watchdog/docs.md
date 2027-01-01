@@ -40,6 +40,14 @@ app, so a hang before `watchdog_init()` still ends in a reset. `watchdog_init()`
 that timeout with the app's own. The bootloader stops the watchdog when it starts, because
 a 32-bit app jumps to it with the watchdog still running.
 
+## Forced reset (`max_uptime_s`)
+
+For builds that might leave the board running but unable to take an update, when nobody
+is there to power-cycle it. Once the time is up, kicks are ignored and the watchdog resets
+the board within `timeout_s`, which gets back to the bootloader and its update window. The
+limit counts from `watchdog_init()` and starts again after each reset. Leave it out (0) for
+normal apps. It has no effect in `WATCHDOG_MINIMAL` builds.
+
 ## Kick task vs. confirm task
 
 `watchdog_task_start()` arms two software timers, both on the shared

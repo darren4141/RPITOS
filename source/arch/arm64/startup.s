@@ -9,7 +9,7 @@
 .equ CORE_MAILBOX,    0x7F300         // KEEP IN SYNC with CORE_MAILBOX_ADDR in memory_map.h
 .equ SPIN_TABLE,      0xD8            // firmware armstub: core n waits on SPIN_TABLE + 8*n
 
-.equ IRQ_STACK_SHIFT,  12             // 4 KB per core — KEEP IN SYNC with app.ld
+.equ IRQ_STACK_SHIFT,  13             // 4 KB gap + 4 KB stack per core — KEEP IN SYNC with app.ld
 
 .equ TIMER_INTID,     30              // non-secure physical timer
 .equ FRAME_SIZE,      272             // x0-x30, elr, spsr, pad — KEEP IN SYNC with arch.h
@@ -86,6 +86,7 @@ _core_wait:
     add  x20, x20, x19, lsl #3
 1:  ldr  x0, [x20]                    // polled, not wfe — same reasoning as arm32
     cbz  x0, 1b
+    dmb  sy                           // see everything core 0 wrote before the entry
     blr  x0
     b    _core_park
 
