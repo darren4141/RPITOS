@@ -63,8 +63,8 @@ void mmu_init(void)
   map_devices(PERIPHERALS_START, PERIPHERALS_END);
   map_devices(ARM_LOCAL_START, ARM_LOCAL_END);
 
-  // Code was loaded with the caches off. Drop anything older they may hold for it.
-  arch_cache_invalidate(_start, (uint32_t)(_rodata_start - _start));
+  // All of this was written with the caches off. Drop anything older they may hold for it.
+  arch_cache_invalidate(_start, (uint32_t)(_irq_stack_top - _start));
 
   arch_dsb();   // the tables must be in RAM before any core uses them
 }
@@ -79,7 +79,7 @@ void mmu_enable(void)
   __asm__ volatile ("isb; tlbi vmalle1; ic iallu; dsb nsh; isb" ::: "memory");
 
   __asm__ volatile ("mrs %0, sctlr_el1" : "=r" (sctlr));
-  __asm__ volatile ("msr sctlr_el1, %0; isb" :: "r" (sctlr | SCTLR_MMU_ON | SCTLR_ICACHE_ON) : "memory");
+  __asm__ volatile ("msr sctlr_el1, %0; isb" :: "r" (sctlr | SCTLR_MMU_ON | SCTLR_DCACHE_ON | SCTLR_ICACHE_ON) : "memory");
 }
 
 // ── Fault report ──────────────────────────────────────────────────────────────

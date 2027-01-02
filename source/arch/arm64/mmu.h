@@ -32,8 +32,8 @@
 
 #define MEM_RAM          (ATTR_SHARED | ATTR_ACCESSED)
 #define MEM_CODE         (MEM_RAM | ATTR_CACHED | ATTR_READ_ONLY | ATTR_NO_EXEC_EL0)
-#define MEM_CONST        (MEM_RAM | ATTR_UNCACHED | ATTR_READ_ONLY | ATTR_NO_EXEC)
-#define MEM_DATA         (MEM_RAM | ATTR_UNCACHED | ATTR_NO_EXEC)
+#define MEM_CONST        (MEM_RAM | ATTR_CACHED | ATTR_READ_ONLY | ATTR_NO_EXEC)
+#define MEM_DATA         (MEM_RAM | ATTR_CACHED | ATTR_NO_EXEC)
 #define MEM_UNCACHED     (MEM_RAM | ATTR_UNCACHED | ATTR_NO_EXEC)
 #define MEM_DEVICE       (ATTR_DEVICE | ATTR_ACCESSED | ATTR_NO_EXEC)
 
@@ -41,10 +41,11 @@
 // Type 2: normal memory, cached (write-back).
 #define MAIR_VALUE       ((0x00UL << 0) | (0x44UL << 8) | (0xFFUL << 16))
 
-// 32-bit addresses, 4 KB pages, tables read uncached, upper address range off
-#define TCR_VALUE        ((32UL << 0) | (3UL << 12) | (1UL << 23))
+// 32-bit addresses, 4 KB pages, tables read through the cache, upper address range off
+#define TCR_VALUE        ((32UL << 0) | (1UL << 8) | (1UL << 10) | (3UL << 12) | (1UL << 23))
 
 #define SCTLR_MMU_ON     (1UL << 0)
+#define SCTLR_DCACHE_ON  (1UL << 2)
 #define SCTLR_ICACHE_ON  (1UL << 12)
 
 #define PERIPHERALS_START 0xFE000000UL
@@ -72,7 +73,7 @@
 void mmu_init(void);
 
 /**
- * @brief Turn on the calling core's MMU and instruction cache. The data cache stays off.
+ * @brief Turn on the calling core's MMU and caches.
  * @note Called by startup.s on every core, before any other C code runs there.
  */
 void mmu_enable(void);

@@ -33,8 +33,8 @@ StatusCode companion_core_start(uint32_t core_id, void (*entry)(void))
     return E_INVALID_ARGS;
   }
 
-  // Publish the entry, then wake the parked core. D-cache is off on every core,
-  // so the store reaches RAM directly; dsb orders it before the sev wakeup.
+  // Publish the entry, then wake the parked core. The mailbox is never cached, so the
+  // store reaches RAM directly; dsb orders it before the sev wakeup.
   arch_dmb();   // the core must see everything written so far once it sees the entry
   g_core_mailbox[core_id] = (uintptr_t)entry;
   arch_dsb();

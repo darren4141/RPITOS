@@ -19,9 +19,8 @@ image's startup code. `companion_core_start()` writes the entry address into
 see `source/arch/<arch>/docs.md`), not an ordinary `.bss` symbol, because the
 parking loop (in the bootstrap image) and this writer (in the app image)
 are compiled and linked separately and must agree on the address without
-sharing a symbol table. D-cache is off on every core, so the mailbox write
-reaches RAM directly; a `dsb` orders it before the `sev` that wakes the
-parked core.
+sharing a symbol table. The mailbox is never cached, so the write reaches RAM
+directly; a `dsb` orders it before the `sev` that wakes the parked core.
 
 ## Re-parking for a DFU/software reboot
 

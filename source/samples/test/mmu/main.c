@@ -33,7 +33,11 @@
 #define GICD_ISPENDR     0xFF841200UL
 #define SPARE_INTID      200U       // no device uses it; raised by software
 #define OVERFLOW_DEPTH   1000U
-#define SCTLR_DCACHE_ON  (1UL << 2)
+#define SYNC_DMA_CHANNEL 5U         // not used by the firmware or any driver
+#define SYNC_ROUNDS      200U
+#define SYNC_BYTES       4096U
+#define DCACHE_ROUNDS    100U
+#define DCACHE_LIMIT_US  1500U      // measured on a CM4: 345 with the cache, 4031 without
 #define CPUECTLR_SMPEN   (1UL << 6)
 #define ICACHE_ROUNDS    100000U
 #define ICACHE_LIMIT_US  10000U     // measured on a CM4: 1000 with the cache, 42000 without
@@ -202,7 +206,9 @@ static void test_map(void)
   CHECK(memory_type(BOOT_FLAGS_START_ADDR) == ATTR_UNCACHED);
   CHECK(memory_type((uintptr_t)_uncached_start) == ATTR_UNCACHED);
   CHECK(memory_type((uintptr_t)_uncached_end - 1U) == ATTR_UNCACHED);
-  CHECK(memory_type((uintptr_t)_data_start) == ATTR_UNCACHED);
+  CHECK(memory_type((uintptr_t)_data_start) == ATTR_CACHED);
+  CHECK(memory_type((uintptr_t)_rodata_start) == ATTR_CACHED);
+  CHECK(memory_type((uintptr_t)_irq_stack_top - 1U) == ATTR_CACHED);
   CHECK(memory_type((uintptr_t)_start) == ATTR_CACHED);
 }
 
@@ -275,9 +281,9 @@ static void test_cores(void)
   for (uint32_t i = 0; i < CORES; i++) {
     CHECK((settings[i].sctlr & SCTLR_MMU_ON) != 0U);
     CHECK((settings[i].sctlr & SCTLR_ICACHE_ON) != 0U);
-    CHECK((settings[i].sctlr & SCTLR_DCACHE_ON) == 0U);
+    CHECK((settings[i].sctlr & SCTLR_DCACHE_ON) != 0U);
     CHECK((settings[i].cpuectlr & CPUECTLR_SMPEN) != 0U);   // set by firmware: caches need it
-    CHECK(settings[i].tcr == 0x803020U);
+    CHECK(settings[i].tcr == 0x803520U);
     CHECK(settings[i].mair == 0xFF4400U);
     CHECK((settings[i].ttbr0 != 0U) && (settings[i].ttbr0 == settings[0].ttbr0));
   }
@@ -351,6 +357,39 @@ static void test_dma(void)
   CHECK(dma_result == E_OK);   // run by kmain(), before the UART uses the channel
 }
 
+static uint32_t sync_src[SYNC_BYTES / 4U] __attribute__((aligned(ARCH_CACHE_LINE)));
+static uint32_t sync_dst[SYNC_BYTES / 4U] __attribute__((aligned(ARCH_CACHE_LINE)));
+static DmaControlBlock sync_block UNCACHED;
+
+static void test_dma_sync(void)
+{
+  uint32_t stale = 0U;
+  dma_channel_init(SYNC_DMA_CHANNEL);
+  sync_block.ti = DMA_TI_SRC_INC | DMA_TI_DEST_INC | DMA_TI_WAIT_RESP;
+  sync_block.source_ad = BUS_ADDRESS(sync_src);
+  sync_block.dest_ad = BUS_ADDRESS(sync_dst);
+  sync_block.txfr_len = SYNC_BYTES;
+
+  for (uint32_t round = 1U; round <= SYNC_ROUNDS; round++) {
+    for (uint32_t i = 0; i < (SYNC_BYTES / 4U); i++) {
+      sync_src[i] = (round << 16) | i;
+      sync_dst[i] = 0xFFFFFFFFU;
+    }
+    arch_cache_clean(sync_src, SYNC_BYTES);
+    arch_cache_clean(sync_dst, SYNC_BYTES);
+    CHECK(dma_start(SYNC_DMA_CHANNEL, &sync_block) == E_OK);
+    CHECK(dma_wait(SYNC_DMA_CHANNEL, 1000000U) == E_OK);
+    arch_cache_invalidate(sync_dst, SYNC_BYTES);
+    for (uint32_t i = 0; i < (SYNC_BYTES / 4U); i++) {
+      if (sync_dst[i] != ((round << 16) | i)) {
+        stale++;
+      }
+    }
+  }
+  uart_printf("dma_sync: %u rounds, %u stale words\r\n", SYNC_ROUNDS, stale);
+  CHECK(stale == 0U);
+}
+
 static void test_uncached(void)
 {
   static DmaControlBlock cached_block;
@@ -389,6 +428,9 @@ static void test_emmc(void)
 {
   CHECK(wdt_meta_read() == E_OK);
   CHECK(wdt_meta.magic == WDT_META_MAGIC);
+  for (uint32_t i = 0; i < (sizeof(emmc_data) / 4U); i++) {
+    emmc_data[i] = 0xFFFFFFFFU;
+  }
   CHECK(emmc_read_blocks(app_sector(), emmc_data, EMMC_BLOCKS) == E_OK);
   CHECK(count_different(emmc_data) == 0U);
 }
@@ -405,6 +447,28 @@ static void test_emmc_unaligned(void)
   CHECK(emmc_read_blocks(app_sector(), unaligned.data, EMMC_BLOCKS) == E_OK);
   CHECK(count_different(unaligned.data) == 0U);
   CHECK(unaligned.neighbour == 0x600DF00DU);
+}
+
+static void test_emmc_write(void)
+{
+  uint32_t sector = app_sector() - 1U + EMMC_SECTOR_SIZE_APP - EMMC_BLOCKS;
+  uint32_t seed = (uint32_t)arch_counter_read();
+  uint32_t different = 0U;
+
+  for (uint32_t i = 0; i < (sizeof(emmc_data) / 4U); i++) {
+    emmc_data[i] = seed + i;
+  }
+  CHECK(emmc_write_blocks(sector, emmc_data, EMMC_BLOCKS) == E_OK);
+  for (uint32_t i = 0; i < (sizeof(emmc_data) / 4U); i++) {
+    emmc_data[i] = 0xFFFFFFFFU;
+  }
+  CHECK(emmc_read_blocks(sector, emmc_data, EMMC_BLOCKS) == E_OK);
+  for (uint32_t i = 0; i < (sizeof(emmc_data) / 4U); i++) {
+    if (emmc_data[i] != (seed + i)) {
+      different++;
+    }
+  }
+  CHECK(different == 0U);
 }
 
 static void test_mailbox(void)
@@ -434,6 +498,25 @@ static void test_icache(void)
   uint32_t us = (uint32_t)((count * 1000000U) / clk_freq[0]);
   uart_printf("icache: %u calls in %u us (%u)\r\n", ICACHE_ROUNDS, us, value);
   CHECK(us < ICACHE_LIMIT_US);
+}
+
+static void test_dcache(void)
+{
+  const volatile uint32_t *data = sync_src;
+  uint32_t sum = 0U;
+  uint32_t saved = enter_critical();
+  uint64_t count = arch_counter_read();
+  for (uint32_t round = 0; round < DCACHE_ROUNDS; round++) {
+    for (uint32_t i = 0; i < (SYNC_BYTES / 4U); i++) {
+      sum += data[i];
+    }
+  }
+  count = arch_counter_read() - count;
+  exit_critical(saved);
+
+  uint32_t us = (uint32_t)((count * 1000000U) / clk_freq[0]);
+  uart_printf("dcache: %u reads in %u us (%u)\r\n", DCACHE_ROUNDS * (SYNC_BYTES / 4U), us, sum);
+  CHECK(us < DCACHE_LIMIT_US);
 }
 
 static void test_timer(void)
@@ -485,11 +568,14 @@ static void runner_task(void *params)
   run_case("lock", test_lock);
   run_case("ring", test_ring);
   run_case("dma", test_dma);
+  run_case("dma_sync", test_dma_sync);
   run_case("uncached", test_uncached);
   run_case("emmc", test_emmc);
   run_case("emmc_unaligned", test_emmc_unaligned);
+  run_case("emmc_write", test_emmc_write);
   run_case("mailbox", test_mailbox);
   run_case("icache", test_icache);
+  run_case("dcache", test_dcache);
   run_case("timer", test_timer);
 
   uart_printf("mmu: done, %u failed\r\n", failed_cases);

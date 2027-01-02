@@ -409,8 +409,8 @@ def telemetry(data, seconds):
     return problems
 
 
-MMU_CASES = ["map", "no_write_and_run", "cores", "lock", "ring", "dma", "uncached", "emmc",
-             "emmc_unaligned", "mailbox", "icache", "timer"]
+MMU_CASES = ["map", "no_write_and_run", "cores", "lock", "ring", "dma", "dma_sync", "uncached",
+             "emmc", "emmc_unaligned", "emmc_write", "mailbox", "icache", "dcache", "timer"]
 
 
 def test_mmu(run):

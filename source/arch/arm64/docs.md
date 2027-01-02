@@ -100,7 +100,7 @@ padding makes an image up to about 8 KB bigger; the stack gaps only take RAM.
 
 An app turns the MMU on by adding `mmu` to `SAMPLE_COMPONENTS` in its `config.mk`. Nothing
 in its code changes. So far only `test/mmu` does; the boot images and RTOS samples run with
-it off. The instruction cache comes on with the MMU; the data cache stays off.
+it off. Both caches come on with the MMU.
 
 Every address still means the same place in memory. What changes is what may be done there:
 
@@ -123,8 +123,12 @@ Every address still means the same place in memory. What changes is what may be 
 - Core 0 releases cores 1-3 before turning its MMU on, because the spin table is in page 0.
 - The kernel's part uses 4 KB pages from a single table, so an image must end below 2 MB.
   The linker stops the build otherwise.
-- Code is cached memory, for the instruction cache. Other RAM is uncached. The CPU may access
-  both out of order, so data shared between cores or with a device needs a lock or a barrier.
+- RAM is cached (write-back), except the boot flags page and `UNCACHED` variables. The
+  hardware keeps the cores' caches in step, but devices need the rules in the next section.
+- The CPU may access RAM out of order, so data shared between cores needs a lock or a barrier.
+- `mmu_init()` empties the caches for the whole image first, since everything so far was
+  written with them off. For the same reason `mmu_enable()` must not use the stack: a core
+  whose cache is already on could load the old contents.
 - An app must not change its own code while it runs: a core could keep running the old version.
 - Task stacks have no guard page yet; the scheduler's stack check still covers them.
 
@@ -133,8 +137,8 @@ a mistake in the map can't lock you out of a board you can't reach.
 
 ## Sharing memory with devices
 
-DMA, the eMMC controller and the GPU read and write RAM directly. Once the data cache is on,
-they won't see what is only in the cache, and the CPU may not see what they wrote.
+DMA, the eMMC controller and the GPU read and write RAM directly. With the data cache on, they
+don't see what is only in the cache, and the CPU may not see what they wrote.
 
 | Memory | Rule | Enforced by |
 |---|---|---|

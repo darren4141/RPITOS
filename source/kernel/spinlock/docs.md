@@ -43,11 +43,10 @@ codebase).
 ## Why cross-core exclusion is needed on this SoC at all
 
 BCM2711's 4 Cortex-A72 cores share one physical RAM over a common
-interconnect. D-cache is off on every core (see the top-level `CLAUDE.md`
-startup notes) — deliberately: with no cache, every load/store from every
-core goes straight to RAM, so there's no cache-coherency protocol to worry
-about and no cache-maintenance instructions needed for cross-core
-visibility. That does *not* make shared data safe on its own, though: a
+interconnect. Without the `mmu` component the data cache is off, so every
+load/store goes straight to RAM. With it, the hardware keeps the cores'
+caches in step. Either way, sharing data between cores needs no
+cache-maintenance instructions. That does *not* make shared data safe on its own, though: a
 struct/list mutation is usually several sequential stores, and two cores
 interleaving their individual stores into the same multi-step sequence
 corrupts it even though each store itself is atomic — that's what this lock
