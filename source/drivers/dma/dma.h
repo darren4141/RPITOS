@@ -78,7 +78,7 @@ typedef struct {
 // RAM-only alias and silently targets the wrong bus address if used here.
 #define PERIPHERAL_BUS_ADDRESS(a) (((uint32_t)(uintptr_t)(a) & 0x00FFFFFFU) | 0x7E000000U)
 
-// Control block — 8 words, must be 32-byte aligned and reside in DMA-visible RAM.
+// Control block — 8 words, must be 32-byte aligned and declared UNCACHED (arch.h).
 typedef struct {
   uint32_t ti;         // transfer information (DMA_TI_*)
   uint32_t source_ad;  // source bus address
@@ -97,8 +97,19 @@ void dma_channel_init(uint8_t channel);
 /**
  * @brief Kick off the transfer described by cb on the given channel.
  * @note Clears any stale END/INT status first. Issues a dsb so prior buffer/CB writes are visible.
+ * The caller syncs the data buffers (see docs.md), or uses dma_copy_to_device().
+ * @return E_INVALID_ARGS, without starting, if cb isn't UNCACHED or aligned.
  */
-void dma_start(uint8_t channel, const DmaControlBlock *cb);
+StatusCode dma_start(uint8_t channel, const DmaControlBlock *cb);
+
+/**
+ * @brief Send len bytes from src to one device register, paced by the device (DMA_DREQ_*).
+ * @note Fills in cb, syncs src and starts. Raises the channel's interrupt at the end; until
+ * then, leave cb and src alone.
+ * @return E_INVALID_ARGS, without starting, if cb isn't UNCACHED or aligned.
+ */
+StatusCode dma_copy_to_device(uint8_t channel, DmaControlBlock *cb, const volatile void *src,
+                              uint32_t len, volatile uint32_t *dest_reg, uint32_t dreq);
 
 /**
  * @brief Spin until the channel's transfer completes (ACTIVE clears) or times out.

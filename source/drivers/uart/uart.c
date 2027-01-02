@@ -267,19 +267,14 @@ static Spinlock uart_buf_lock;
 
 static TaskControlBlock *uart_tcb = NULL;
 
-static DmaControlBlock uart_tx_cb __attribute__((aligned(32)));
+static DmaControlBlock uart_tx_cb UNCACHED;
 
-static void uart_dma_tx_run(uint8_t channel, const volatile uint32_t *buf, uint16_t len)
+static StatusCode uart_dma_tx_run(uint8_t channel, const volatile uint32_t *buf, uint16_t len)
 {
   UartConfig *config = s_uart_configs[channel];
-  uart_tx_cb.ti = DMA_TI_INTEN | DMA_TI_WAIT_RESP | DMA_TI_DEST_DREQ
-                  | DMA_TI_SRC_INC | DMA_TI_PERMAP(DMA_DREQ_UART_TX);
-  uart_tx_cb.source_ad = BUS_ADDRESS(buf);
-  uart_tx_cb.dest_ad = PERIPHERAL_BUS_ADDRESS(&uart_hw_table[channel].regs->DR);
-  uart_tx_cb.txfr_len = (uint32_t)len * 4U;   // 32-bit beats: one word = one byte
-  uart_tx_cb.stride = 0;
-  uart_tx_cb.nextconbk = 0;
-  dma_start(config->dma_channel, &uart_tx_cb);
+  uint32_t bytes = (uint32_t)len * 4U;   // 32-bit beats: one word = one character
+  return dma_copy_to_device(config->dma_channel, &uart_tx_cb, buf, bytes,
+                            &uart_hw_table[channel].regs->DR, DMA_DREQ_UART_TX);
 }
 
 // Called from _irq_handler when the buffered channel's TX DMA channel raises
@@ -353,8 +348,14 @@ static void uart_tx_task(void *params)
           run = (uint16_t)(UART_BUFFER_SIZE - start);
         }
 
-        uart_dma_tx_run(channel, &uart_buf[start], run);
-        semaphore_take(&uart_dma_done, SEMAPHORE_TAKE_BLOCKING);
+        if (uart_dma_tx_run(channel, &uart_buf[start], run) == E_OK) {
+          semaphore_take(&uart_dma_done, SEMAPHORE_TAKE_BLOCKING);
+        }
+        else {
+          for (uint16_t i = 0; i < run; i++) {
+            uart_channel_tx_raw(channel, (uint8_t)uart_buf[start + i]);
+          }
+        }
 
         p_uart_buf_left = (uint16_t)((left + run) % UART_BUFFER_SIZE);
       }

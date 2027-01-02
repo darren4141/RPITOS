@@ -24,6 +24,9 @@ SECTIONS {
 	/* startup.s clears this 8 bytes at a time */
 	.bss (NOLOAD) : ALIGN(16) {
 		_bss_start = .;
+		_uncached_start = .;
+		*(.bss.uncached)
+		_uncached_end = .;
 		*(.bss)
 		*(.bss.*)
 		*(COMMON)

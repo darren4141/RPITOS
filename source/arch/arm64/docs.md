@@ -100,7 +100,7 @@ padding makes an image up to about 8 KB bigger; the stack gaps only take RAM.
 
 An app turns the MMU on by adding `mmu` to `SAMPLE_COMPONENTS` in its `config.mk`. Nothing
 in its code changes. So far only `test/mmu` does; the boot images and RTOS samples run with
-it off. Caches stay off either way.
+it off. The instruction cache comes on with the MMU; the data cache stays off.
 
 Every address still means the same place in memory. What changes is what may be done there:
 
@@ -123,12 +123,33 @@ Every address still means the same place in memory. What changes is what may be 
 - Core 0 releases cores 1-3 before turning its MMU on, because the spin table is in page 0.
 - The kernel's part uses 4 KB pages from a single table, so an image must end below 2 MB.
   The linker stops the build otherwise.
-- RAM is normal uncached memory, which the CPU may access out of order. Data shared between
-  cores or with a device needs a lock or a barrier.
+- Code is cached memory, for the instruction cache. Other RAM is uncached. The CPU may access
+  both out of order, so data shared between cores or with a device needs a lock or a barrier.
+- An app must not change its own code while it runs: a core could keep running the old version.
 - Task stacks have no guard page yet; the scheduler's stack check still covers them.
 
 While developing an app with the MMU on, set `max_uptime_s` in its `WatchdogConfig`, so that
 a mistake in the map can't lock you out of a board you can't reach.
+
+## Sharing memory with devices
+
+DMA, the eMMC controller and the GPU read and write RAM directly. Once the data cache is on,
+they won't see what is only in the cache, and the CPU may not see what they wrote.
+
+| Memory | Rule | Enforced by |
+|---|---|---|
+| Control structures: DMA control blocks, the eMMC descriptor table, mailbox messages | Declare them `UNCACHED` | `dma_start()` and `mbox_property_call()` return `E_INVALID_ARGS` otherwise |
+| Data the device reads | `arch_cache_clean()` before the transfer | The eMMC driver, `dma_copy_to_device()` |
+| Data the device writes | `arch_cache_invalidate()` before and after | The eMMC driver |
+
+- `UNCACHED` variables go in `.bss.uncached`. `app.ld` gives them whole pages, which
+  `mmu_init()` maps as uncached. They start as zero, so they can't have an initial value.
+- A cache line is 64 bytes. Invalidating part of one would also throw away its neighbours'
+  changes, so a buffer that a device writes must start and end on a line.
+- Code that calls `dma_start()` itself must sync its own buffers. The control block only holds
+  raw addresses, so a forgotten sync gives old data, not an error.
+- The boot flags page must stay uncached too: the bootloader uses it with its caches off.
+- 32-bit images never turn the data cache on, so their sync functions are only barriers.
 
 ## Context switch
 

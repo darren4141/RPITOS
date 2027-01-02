@@ -9,6 +9,7 @@
 #include "jtag.h"
 #include "mailbox.h"
 #include "memory_map.h"
+#include "mmu.h"
 #include "scheduler.h"
 #include "semaphore.h"
 #include "software_timer.h"
@@ -32,6 +33,10 @@
 #define GICD_ISPENDR     0xFF841200UL
 #define SPARE_INTID      200U       // no device uses it; raised by software
 #define OVERFLOW_DEPTH   1000U
+#define SCTLR_DCACHE_ON  (1UL << 2)
+#define CPUECTLR_SMPEN   (1UL << 6)
+#define ICACHE_ROUNDS    100000U
+#define ICACHE_LIMIT_US  10000U     // measured on a CM4: 1000 with the cache, 42000 without
 
 static const uint32_t hz = 1000;
 static uint32_t clk_freq[CORES];
@@ -137,6 +142,11 @@ static bool can_run(uintptr_t addr)
   return (entry != 0U) && ((entry & (1UL << 53)) == 0U);
 }
 
+static uint64_t memory_type(uintptr_t addr)
+{
+  return find_entry(addr) & (7UL << 2);
+}
+
 static void check_access(const char *name, uintptr_t addr, const char *expected)
 {
   char got[4] = {
@@ -185,9 +195,15 @@ static void test_map(void)
   check_region("top of the address space", 0xFFA00000UL, 0x100000000UL, "---");
   check_access("above 4 GB", 0x100000000UL, "---");
 
-  // Memory type: 1 is normal uncached RAM, 0 is device memory
-  CHECK(((find_entry((uintptr_t)_data_start) >> 2) & 7U) == 1U);
-  CHECK(((find_entry(0xFE201000UL) >> 2) & 7U) == 0U);
+  check_region("uncached", (uintptr_t)_uncached_start, (uintptr_t)_uncached_end, "rw-");
+  CHECK((uintptr_t)_uncached_end > (uintptr_t)_uncached_start);
+
+  CHECK(memory_type(0xFE201000UL) == ATTR_DEVICE);
+  CHECK(memory_type(BOOT_FLAGS_START_ADDR) == ATTR_UNCACHED);
+  CHECK(memory_type((uintptr_t)_uncached_start) == ATTR_UNCACHED);
+  CHECK(memory_type((uintptr_t)_uncached_end - 1U) == ATTR_UNCACHED);
+  CHECK(memory_type((uintptr_t)_data_start) == ATTR_UNCACHED);
+  CHECK(memory_type((uintptr_t)_start) == ATTR_CACHED);
 }
 
 static void test_no_write_and_run(void)
@@ -209,6 +225,7 @@ typedef struct {
   uint64_t tcr;
   uint64_t mair;
   uint64_t ttbr0;
+  uint64_t cpuectlr;
 } MmuSettings;
 
 static MmuSettings settings[CORES];
@@ -223,6 +240,7 @@ static void read_settings(uint32_t core_id)
   __asm__ volatile ("mrs %0, tcr_el1" : "=r" (s->tcr));
   __asm__ volatile ("mrs %0, mair_el1" : "=r" (s->mair));
   __asm__ volatile ("mrs %0, ttbr0_el1" : "=r" (s->ttbr0));
+  __asm__ volatile ("mrs %0, s3_1_c15_c2_1" : "=r" (s->cpuectlr));
 }
 
 static void worker_task(void *params)
@@ -255,9 +273,12 @@ static void test_cores(void)
 {
   CHECK(run_on_all_cores(read_settings));
   for (uint32_t i = 0; i < CORES; i++) {
-    CHECK((settings[i].sctlr & 0x1005U) == 1U);   // MMU on, both caches off
+    CHECK((settings[i].sctlr & SCTLR_MMU_ON) != 0U);
+    CHECK((settings[i].sctlr & SCTLR_ICACHE_ON) != 0U);
+    CHECK((settings[i].sctlr & SCTLR_DCACHE_ON) == 0U);
+    CHECK((settings[i].cpuectlr & CPUECTLR_SMPEN) != 0U);   // set by firmware: caches need it
     CHECK(settings[i].tcr == 0x803020U);
-    CHECK(settings[i].mair == 0x4400U);
+    CHECK(settings[i].mair == 0xFF4400U);
     CHECK((settings[i].ttbr0 != 0U) && (settings[i].ttbr0 == settings[0].ttbr0));
   }
 }
@@ -330,24 +351,60 @@ static void test_dma(void)
   CHECK(dma_result == E_OK);   // run by kmain(), before the UART uses the channel
 }
 
-static uint32_t emmc_data[(EMMC_BLOCKS * SECTOR_SIZE) / 4U] __attribute__((aligned(64)));
+static void test_uncached(void)
+{
+  static DmaControlBlock cached_block;
+  static volatile uint32_t cached_message[8] __attribute__((aligned(16))) = { 32U };
+  uint32_t size = (uint32_t)(_uncached_end - _uncached_start);
+
+  CHECK(dma_start(UART_DEFAULT_DMA_CHANNEL, &cached_block) == E_INVALID_ARGS);
+  CHECK(mbox_property_call(cached_message) == E_INVALID_ARGS);
+
+  CHECK(arch_is_uncached(_uncached_start, size));
+  CHECK(!arch_is_uncached(_uncached_start, size + 1U));
+  CHECK(!arch_is_uncached(_uncached_start - 1, 1U));
+  CHECK(!arch_is_uncached(_uncached_end, 1U));
+}
+
+static uint32_t emmc_data[(EMMC_BLOCKS * SECTOR_SIZE) / 4U] __attribute__((aligned(ARCH_CACHE_LINE)));
+
+static uint32_t count_different(const uint32_t *data)
+{
+  uint32_t different = 0U;
+  const volatile uint32_t *code = (const volatile uint32_t *)(uintptr_t)APP_START_ADDR;
+  for (uint32_t i = 0; i < ((EMMC_BLOCKS * SECTOR_SIZE) / 4U); i++) {
+    if (data[i] != code[i]) {
+      different++;
+    }
+  }
+  return different;
+}
+
+static uint32_t app_sector(void)
+{
+  return APP_SLOT_TO_SECTOR(wdt_meta.active_app_slot) + 1U;
+}
 
 static void test_emmc(void)
 {
   CHECK(wdt_meta_read() == E_OK);
   CHECK(wdt_meta.magic == WDT_META_MAGIC);
+  CHECK(emmc_read_blocks(app_sector(), emmc_data, EMMC_BLOCKS) == E_OK);
+  CHECK(count_different(emmc_data) == 0U);
+}
 
-  uint32_t sector = APP_SLOT_TO_SECTOR(wdt_meta.active_app_slot) + 1U;
-  CHECK(emmc_read_blocks(sector, emmc_data, EMMC_BLOCKS) == E_OK);
+static void test_emmc_unaligned(void)
+{
+  static struct {
+    uint32_t neighbour;
+    uint32_t data[(EMMC_BLOCKS * SECTOR_SIZE) / 4U];
+  } unaligned __attribute__((aligned(ARCH_CACHE_LINE)));
 
-  uint32_t different = 0U;
-  const volatile uint32_t *code = (const volatile uint32_t *)(uintptr_t)APP_START_ADDR;
-  for (uint32_t i = 0; i < (sizeof(emmc_data) / 4U); i++) {
-    if (emmc_data[i] != code[i]) {
-      different++;
-    }
-  }
-  CHECK(different == 0U);
+  unaligned.neighbour = 0x600DF00DU;
+  CHECK(!arch_is_cache_aligned(unaligned.data));
+  CHECK(emmc_read_blocks(app_sector(), unaligned.data, EMMC_BLOCKS) == E_OK);
+  CHECK(count_different(unaligned.data) == 0U);
+  CHECK(unaligned.neighbour == 0x600DF00DU);
 }
 
 static void test_mailbox(void)
@@ -356,6 +413,27 @@ static void test_mailbox(void)
   CHECK(mbox_get_clock_rate(MBOX_CLOCK_ID_CORE, &core_hz) == E_OK);
   uart_printf("core clock: %u Hz\r\n", core_hz);
   CHECK((core_hz >= 100000000U) && (core_hz <= 1500000000U));
+}
+
+static __attribute__((noinline)) uint32_t mix(uint32_t value)
+{
+  return (value * 33U) ^ (value >> 7);
+}
+
+static void test_icache(void)
+{
+  uint32_t value = 1U;
+  uint32_t saved = enter_critical();
+  uint64_t count = arch_counter_read();
+  for (uint32_t i = 0; i < ICACHE_ROUNDS; i++) {
+    value = mix(value);
+  }
+  count = arch_counter_read() - count;
+  exit_critical(saved);
+
+  uint32_t us = (uint32_t)((count * 1000000U) / clk_freq[0]);
+  uart_printf("icache: %u calls in %u us (%u)\r\n", ICACHE_ROUNDS, us, value);
+  CHECK(us < ICACHE_LIMIT_US);
 }
 
 static void test_timer(void)
@@ -407,8 +485,11 @@ static void runner_task(void *params)
   run_case("lock", test_lock);
   run_case("ring", test_ring);
   run_case("dma", test_dma);
+  run_case("uncached", test_uncached);
   run_case("emmc", test_emmc);
+  run_case("emmc_unaligned", test_emmc_unaligned);
   run_case("mailbox", test_mailbox);
+  run_case("icache", test_icache);
   run_case("timer", test_timer);
 
   uart_printf("mmu: done, %u failed\r\n", failed_cases);

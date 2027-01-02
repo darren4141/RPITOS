@@ -16,12 +16,15 @@ FAULT: interrupt stack overflow, core 0
 |---|---|
 | `map` | What can be read, written and run in each region, and that guard pages are closed |
 | `no_write_and_run` | No page of the kernel is both writable and runnable |
-| `cores` | Every core has its MMU on, its caches off, and the same settings |
+| `cores` | Every core has its MMU and instruction cache on, its data cache off, and the same settings |
 | `lock` | Four cores compete for one spinlock, and no update is lost |
 | `ring` | Data passed from core to core with semaphores always arrives |
 | `dma` | A DMA copy matches its source, checked at startup |
+| `uncached` | The DMA and mailbox drivers refuse control structures in normal memory |
 | `emmc` | The app's own code, read from eMMC by DMA, matches the code in RAM |
+| `emmc_unaligned` | The same into a buffer that isn't on a cache line, without changing its neighbour |
 | `mailbox` | The GPU answers a question about the core clock |
+| `icache` | A fixed loop of code runs at the speed only the instruction cache allows |
 | `timer` | Ticks match the hardware counter |
 
 **The app ends by crashing on purpose:** it overflows core 0's interrupt stack. That must

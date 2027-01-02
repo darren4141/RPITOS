@@ -8,49 +8,6 @@
 #include "memory_map.h"
 #include "uart.h"
 
-#define PAGE_SIZE        0x1000UL
-#define BLOCK_SIZE       0x200000UL     // what one entry of a level 2 table covers
-#define TABLE_ENTRIES    512U
-
-// Which entry of each level's table an address uses
-#define L1_INDEX(a)      (((a) >> 30) & 0x3U)
-#define L2_INDEX(a)      (((a) >> 21) & 0x1FFU)
-#define L3_INDEX(a)      (((a) >> 12) & 0x1FFU)
-
-// Entry types. An entry of 0 is invalid: any access faults.
-#define ENTRY_BLOCK      0x1UL
-#define ENTRY_TABLE      0x3UL
-#define ENTRY_PAGE       0x3UL
-
-// Entry attributes
-#define ATTR_DEVICE      (0UL << 2)     // number of the type in MAIR_EL1
-#define ATTR_NORMAL      (1UL << 2)
-#define ATTR_READ_ONLY   (1UL << 7)
-#define ATTR_SHARED      (3UL << 8)     // inner shareable: all cores
-#define ATTR_ACCESSED    (1UL << 10)    // the first access would fault without it
-#define ATTR_NO_EXEC_EL1 (1UL << 53)
-#define ATTR_NO_EXEC_EL0 (1UL << 54)
-#define ATTR_NO_EXEC     (ATTR_NO_EXEC_EL1 | ATTR_NO_EXEC_EL0)
-
-#define MEM_RAM          (ATTR_NORMAL | ATTR_SHARED | ATTR_ACCESSED)
-#define MEM_CODE         (MEM_RAM | ATTR_READ_ONLY | ATTR_NO_EXEC_EL0)
-#define MEM_CONST        (MEM_RAM | ATTR_READ_ONLY | ATTR_NO_EXEC)
-#define MEM_DATA         (MEM_RAM | ATTR_NO_EXEC)
-#define MEM_DEVICE       (ATTR_DEVICE | ATTR_ACCESSED | ATTR_NO_EXEC)
-
-// Type 0: device memory, strictly ordered. Type 1: normal memory, not cached.
-#define MAIR_VALUE       ((0x00UL << 0) | (0x44UL << 8))
-
-// 32-bit addresses, 4 KB pages, tables read uncached, upper address range off
-#define TCR_VALUE        ((32UL << 0) | (3UL << 12) | (1UL << 23))
-
-#define SCTLR_MMU_ON     (1UL << 0)
-
-#define PERIPHERALS_START 0xFE000000UL
-#define PERIPHERALS_END   0xFF000000UL
-#define ARM_LOCAL_START   0xFF800000UL  // also covers the GIC
-#define ARM_LOCAL_END     0xFFA00000UL
-
 // From app.ld
 extern uint8_t _start[], _rodata_start[], _data_start[], _bss_end[];
 extern uint8_t _boot_stack_top[], _irq_stack_top[];
@@ -95,15 +52,19 @@ void mmu_init(void)
   s_level2_ram[L2_INDEX(0UL)] = table_entry(s_level3_kernel);
   s_level1[L1_INDEX(PERIPHERALS_START)] = table_entry(s_level2_devices);
 
-  map_pages(BOOT_FLAGS_START_ADDR, BOOT_FLAGS_START_ADDR + PAGE_SIZE, MEM_DATA);   // and core mailbox
+  map_pages(BOOT_FLAGS_START_ADDR, BOOT_FLAGS_START_ADDR + PAGE_SIZE, MEM_UNCACHED);   // and core mailbox
   map_pages((uintptr_t)_start, (uintptr_t)_rodata_start, MEM_CODE);
   map_pages((uintptr_t)_rodata_start, (uintptr_t)_data_start, MEM_CONST);
   map_pages((uintptr_t)_data_start, (uintptr_t)_bss_end, MEM_DATA);
+  map_pages((uintptr_t)_uncached_start, (uintptr_t)_uncached_end, MEM_UNCACHED);
   map_stacks((uintptr_t)_boot_stack_top, BOOT_STACK_SLOT_SIZE);
   map_stacks((uintptr_t)_irq_stack_top, IRQ_STACK_SLOT_SIZE);
 
   map_devices(PERIPHERALS_START, PERIPHERALS_END);
   map_devices(ARM_LOCAL_START, ARM_LOCAL_END);
+
+  // Code was loaded with the caches off. Drop anything older they may hold for it.
+  arch_cache_invalidate(_start, (uint32_t)(_rodata_start - _start));
 
   arch_dsb();   // the tables must be in RAM before any core uses them
 }
@@ -115,22 +76,13 @@ void mmu_enable(void)
   __asm__ volatile ("msr mair_el1, %0" :: "r" (MAIR_VALUE));
   __asm__ volatile ("msr tcr_el1, %0" :: "r" (TCR_VALUE));
   __asm__ volatile ("msr ttbr0_el1, %0" :: "r" (arch_virt_to_phys(s_level1)));
-  __asm__ volatile ("isb; tlbi vmalle1; dsb nsh; isb" ::: "memory");   // no old translations
+  __asm__ volatile ("isb; tlbi vmalle1; ic iallu; dsb nsh; isb" ::: "memory");
 
   __asm__ volatile ("mrs %0, sctlr_el1" : "=r" (sctlr));
-  __asm__ volatile ("msr sctlr_el1, %0; isb" :: "r" (sctlr | SCTLR_MMU_ON) : "memory");
+  __asm__ volatile ("msr sctlr_el1, %0; isb" :: "r" (sctlr | SCTLR_MMU_ON | SCTLR_ICACHE_ON) : "memory");
 }
 
 // ── Fault report ──────────────────────────────────────────────────────────────
-
-// Exception classes and fault status codes in ESR_EL1
-#define ESR_CLASS(esr)        ((uint32_t)((esr) >> 26) & 0x3FU)
-#define CLASS_INSTRUCTION     0x21U
-#define CLASS_DATA            0x25U
-#define ESR_STATUS(esr)       ((uint32_t)(esr) & 0x3CU)   // without the table level
-#define STATUS_NOT_MAPPED     0x04U
-#define STATUS_NOT_ALLOWED    0x0CU
-#define ESR_WRITE             (1UL << 6)
 
 static void print_raw(const char *str)
 {

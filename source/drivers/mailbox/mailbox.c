@@ -24,6 +24,11 @@
 
 StatusCode mbox_property_call(volatile uint32_t *buf)
 {
+  // The low 4 bits of the address carry the channel number.
+  if ((((uintptr_t)buf & 0xFU) != 0U) || !arch_is_uncached(buf, 4U) || !arch_is_uncached(buf, buf[0])) {
+    return E_INVALID_ARGS;
+  }
+
   uint32_t addr = BUS_ADDRESS(buf) | MBOX_CH_PROPERTY;
 
   uint32_t spins = MBOX_SPIN_LIMIT;
@@ -60,7 +65,7 @@ StatusCode mbox_property_call(volatile uint32_t *buf)
 // has one transaction in flight at a time, so there's nothing to gain from
 // separate buffers per call. NOT safe to call these concurrently from two
 // cores/tasks; add a spinlock around mbox_property_call() if that's ever needed.
-static uint32_t s_mbox_buf[8] __attribute__((aligned(16)));
+static volatile uint32_t s_mbox_buf[8] UNCACHED __attribute__((aligned(16)));
 
 StatusCode mbox_get_clock_rate(uint32_t clock_id, uint32_t *out_hz)
 {

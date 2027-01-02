@@ -227,6 +227,7 @@ StatusCode emmc_init( void );
 
 /**
  * @brief Read count sectors starting at sector into buf, via ADMA2 when available, falling back to PIO.
+ * @note For ADMA2, buf must start on a cache line (64 bytes). Any other buffer is read by PIO.
  */
 StatusCode emmc_read_blocks( uint32_t sector, void *buf, uint32_t count );
 

@@ -108,6 +108,42 @@ static inline uintptr_t arch_virt_to_phys(const volatile void *ptr)
   return (uintptr_t)ptr;
 }
 
+// ── Memory shared with devices ────────────────────────────────────────────────
+
+#define ARCH_CACHE_LINE 64U
+
+/** @brief Puts a zero-initialised variable in memory that is never cached. */
+#define UNCACHED __attribute__((section(".bss.uncached")))
+
+extern uint8_t _uncached_start[], _uncached_end[];
+
+/** @brief Whether all of `ptr`..`ptr + size` is in the memory UNCACHED uses. */
+static inline bool arch_is_uncached(const volatile void *ptr, uint32_t size)
+{
+  uintptr_t start = (uintptr_t)ptr;
+  uintptr_t end = (uintptr_t)_uncached_end;
+  return (start >= (uintptr_t)_uncached_start) && (start <= end) && (size <= (end - start));
+}
+
+static inline bool arch_is_cache_aligned(const volatile void *ptr)
+{
+  return ((uintptr_t)ptr % ARCH_CACHE_LINE) == 0U;
+}
+
+static inline void arch_cache_clean(const volatile void *ptr, uint32_t size)
+{
+  (void)ptr;
+  (void)size;
+  arch_dsb();
+}
+
+static inline void arch_cache_invalidate(volatile void *ptr, uint32_t size)
+{
+  (void)ptr;
+  (void)size;
+  arch_dsb();
+}
+
 // ── Core identity ─────────────────────────────────────────────────────────────
 
 /** @brief Number of the calling core, 0-3 (MPIDR). */
