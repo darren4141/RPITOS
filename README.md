@@ -4,6 +4,9 @@ A bare-metal RTOS for the Raspberry Pi CM4, written in C and ARM assembly — pl
 matching bootloader/DFU update chain, an eMMC/watchdog-backed A/B slot system, and a
 Rust telemetry GUI for watching it all run live.
 
+The RTOS is finished, and this repo only gets critical fixes. It is growing into a small 64-bit
+operating system in a separate project, [PIOS](https://github.com/darren4141/PIOS).
+
 ## Features
 
 **Kernel**
