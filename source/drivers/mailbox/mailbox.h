@@ -41,8 +41,9 @@
  * @note buf must be 16-byte aligned, hold a complete property-tag message
  * (size header, request code, one or more tags, 0 end tag), and be declared
  * UNCACHED (arch.h). Overwritten with the VC's response in place.
- * @return E_OK, E_INVALID_ARGS (buf misaligned or not UNCACHED), E_TIMED_OUT (mailbox never freed up / VC never responded), or
- * E_CORRUPTED (VC reported the request failed).
+ * @return E_OK, E_INVALID_ARGS (buf misaligned or not UNCACHED), E_TIMED_OUT
+ * (mailbox never freed up / VC never responded), or E_CORRUPTED (VC reported the
+ * request failed).
  */
 StatusCode mbox_property_call(volatile uint32_t *buf);
 

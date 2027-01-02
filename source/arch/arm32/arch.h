@@ -109,14 +109,13 @@ static inline uintptr_t arch_virt_to_phys(const volatile void *ptr)
 }
 
 // ── Memory shared with devices ────────────────────────────────────────────────
-// DMA and the GPU read and write RAM directly, past the CPU's cache. See docs.md.
 
 #define ARCH_CACHE_LINE 64U
 
 /** @brief Puts a zero-initialised variable in memory that is never cached. */
 #define UNCACHED __attribute__((section(".bss.uncached")))
 
-extern uint8_t _uncached_start[], _uncached_end[];   // from the linker script
+extern uint8_t _uncached_start[], _uncached_end[];
 
 /** @brief Whether all of `ptr`..`ptr + size` is in the memory UNCACHED uses. */
 static inline bool arch_is_uncached(const volatile void *ptr, uint32_t size)
@@ -126,13 +125,10 @@ static inline bool arch_is_uncached(const volatile void *ptr, uint32_t size)
   return (start >= (uintptr_t)_uncached_start) && (start <= end) && (size <= (end - start));
 }
 
-/** @brief Whether `ptr` starts a cache line, as buffers that a device writes to must. */
 static inline bool arch_is_cache_aligned(const volatile void *ptr)
 {
   return ((uintptr_t)ptr % ARCH_CACHE_LINE) == 0U;
 }
-
-// 32-bit images never turn the data cache on, so these only keep the access order.
 
 static inline void arch_cache_clean(const volatile void *ptr, uint32_t size)
 {

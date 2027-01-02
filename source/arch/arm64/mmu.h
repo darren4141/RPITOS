@@ -30,8 +30,6 @@
 #define ATTR_NO_EXEC_EL0 (1UL << 54)
 #define ATTR_NO_EXEC     (ATTR_NO_EXEC_EL1 | ATTR_NO_EXEC_EL0)
 
-// Only code is cached so far. MEM_UNCACHED must stay uncached: devices and code that runs
-// with its caches off use that memory too.
 #define MEM_RAM          (ATTR_SHARED | ATTR_ACCESSED)
 #define MEM_CODE         (MEM_RAM | ATTR_CACHED | ATTR_READ_ONLY | ATTR_NO_EXEC_EL0)
 #define MEM_CONST        (MEM_RAM | ATTR_UNCACHED | ATTR_READ_ONLY | ATTR_NO_EXEC)

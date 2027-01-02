@@ -269,13 +269,12 @@ static TaskControlBlock *uart_tcb = NULL;
 
 static DmaControlBlock uart_tx_cb UNCACHED;
 
-// Can't fail: dma_copy_to_device() only refuses a misplaced control block.
-static void uart_dma_tx_run(uint8_t channel, const volatile uint32_t *buf, uint16_t len)
+static StatusCode uart_dma_tx_run(uint8_t channel, const volatile uint32_t *buf, uint16_t len)
 {
   UartConfig *config = s_uart_configs[channel];
   uint32_t bytes = (uint32_t)len * 4U;   // 32-bit beats: one word = one character
-  (void)dma_copy_to_device(config->dma_channel, &uart_tx_cb, buf, bytes,
-                           &uart_hw_table[channel].regs->DR, DMA_DREQ_UART_TX);
+  return dma_copy_to_device(config->dma_channel, &uart_tx_cb, buf, bytes,
+                            &uart_hw_table[channel].regs->DR, DMA_DREQ_UART_TX);
 }
 
 // Called from _irq_handler when the buffered channel's TX DMA channel raises
@@ -349,8 +348,14 @@ static void uart_tx_task(void *params)
           run = (uint16_t)(UART_BUFFER_SIZE - start);
         }
 
-        uart_dma_tx_run(channel, &uart_buf[start], run);
-        semaphore_take(&uart_dma_done, SEMAPHORE_TAKE_BLOCKING);
+        if (uart_dma_tx_run(channel, &uart_buf[start], run) == E_OK) {
+          semaphore_take(&uart_dma_done, SEMAPHORE_TAKE_BLOCKING);
+        }
+        else {
+          for (uint16_t i = 0; i < run; i++) {
+            uart_channel_tx_raw(channel, (uint8_t)uart_buf[start + i]);
+          }
+        }
 
         p_uart_buf_left = (uint16_t)((left + run) % UART_BUFFER_SIZE);
       }

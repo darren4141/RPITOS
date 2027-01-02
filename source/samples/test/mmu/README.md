@@ -21,7 +21,8 @@ FAULT: interrupt stack overflow, core 0
 | `ring` | Data passed from core to core with semaphores always arrives |
 | `dma` | A DMA copy matches its source, checked at startup |
 | `uncached` | The DMA and mailbox drivers refuse control structures in normal memory |
-| `emmc` | The app's own code, read from eMMC, matches the code in RAM, by DMA and by CPU copy |
+| `emmc` | The app's own code, read from eMMC by DMA, matches the code in RAM |
+| `emmc_unaligned` | The same into a buffer that isn't on a cache line, without changing its neighbour |
 | `mailbox` | The GPU answers a question about the core clock |
 | `icache` | A fixed loop of code runs at the speed only the instruction cache allows |
 | `timer` | Ticks match the hardware counter |

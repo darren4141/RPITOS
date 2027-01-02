@@ -38,7 +38,6 @@ SECTIONS {
 	/* startup.s clears this 8 bytes at a time */
 	.bss (NOLOAD) : ALIGN(16) {
 		_bss_start = .;
-		/* Memory shared with DMA and the GPU, in pages of its own: see UNCACHED in arch.h */
 		. = ALIGN(0x1000);
 		_uncached_start = .;
 		*(.bss.uncached)

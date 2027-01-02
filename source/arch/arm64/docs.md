@@ -134,8 +134,7 @@ a mistake in the map can't lock you out of a board you can't reach.
 ## Sharing memory with devices
 
 DMA, the eMMC controller and the GPU read and write RAM directly. Once the data cache is on,
-they won't see what is only in the cache, and the CPU may not see what they wrote. The drivers
-handle this already, so that turning it on changes nothing for them:
+they won't see what is only in the cache, and the CPU may not see what they wrote.
 
 | Memory | Rule | Enforced by |
 |---|---|---|
@@ -149,6 +148,8 @@ handle this already, so that turning it on changes nothing for them:
   changes, so a buffer that a device writes must start and end on a line.
 - Code that calls `dma_start()` itself must sync its own buffers. The control block only holds
   raw addresses, so a forgotten sync gives old data, not an error.
+- The boot flags page must stay uncached too: the bootloader uses it with its caches off.
+- 32-bit images never turn the data cache on, so their sync functions are only barriers.
 
 ## Context switch
 

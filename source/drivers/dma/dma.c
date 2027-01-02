@@ -123,7 +123,6 @@ StatusCode dma_selftest(uint8_t channel)
     return st;
   }
 
-  // Read what the DMA wrote, not an older cached copy.
   arch_cache_invalidate(s_dma_dst, DMA_SELFTEST_LEN);
   for (uint32_t i = 0; i < DMA_SELFTEST_LEN; i++) {
     if (s_dma_dst[i] != s_dma_src[i]) {

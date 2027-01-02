@@ -9,7 +9,7 @@ layout — not covered here). This driver targets the legacy 32-bit engines.
 ## Starting a transfer
 
 - **To a device register:** `dma_copy_to_device()` fills in the control block, syncs the buffer
-  with the cache and starts. UART TX uses it.
+  with the cache and starts.
 - **Anything else:** fill in the control block, sync the buffers, then call `dma_start()`. See
   `dma_selftest()` for a memory-to-memory example.
 

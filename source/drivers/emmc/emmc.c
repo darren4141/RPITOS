@@ -466,7 +466,6 @@ static StatusCode emmc_xfer_adma2(uint32_t cmd, uint32_t sector,
     return E_INVALID_ARGS;
   }
 
-  // Reads: nothing left in the cache may be written over the new data.
   if (is_write) {
     arch_cache_clean(buf, bytes);
   }
@@ -503,7 +502,7 @@ static StatusCode emmc_xfer_adma2(uint32_t cmd, uint32_t sector,
     }
   }
   else {
-    arch_cache_invalidate(buf, bytes);   // drop anything cached during the transfer
+    arch_cache_invalidate(buf, bytes);
   }
 
   arch_dsb();
@@ -517,8 +516,7 @@ StatusCode emmc_read_blocks(uint32_t sector, void *buf, uint32_t count)
   }
 
   // Multi-block reads go through ADMA2 when supported; fall back to PIO on any
-  // failure (table too large, DMA error) after clearing the data circuit. A buffer that
-  // shares a cache line with other data can't be synced safely, so it goes straight to PIO.
+  // failure (table too large, DMA error) after clearing the data circuit.
   if (s_adma2_supported && (count > 1) && arch_is_cache_aligned(buf)) {
     if (emmc_xfer_adma2(CMD18, sector, buf, count, 0) == E_OK) {
       return E_OK;

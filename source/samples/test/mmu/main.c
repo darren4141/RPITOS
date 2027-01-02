@@ -9,6 +9,7 @@
 #include "jtag.h"
 #include "mailbox.h"
 #include "memory_map.h"
+#include "mmu.h"
 #include "scheduler.h"
 #include "semaphore.h"
 #include "software_timer.h"
@@ -32,6 +33,8 @@
 #define GICD_ISPENDR     0xFF841200UL
 #define SPARE_INTID      200U       // no device uses it; raised by software
 #define OVERFLOW_DEPTH   1000U
+#define SCTLR_DCACHE_ON  (1UL << 2)
+#define CPUECTLR_SMPEN   (1UL << 6)
 #define ICACHE_ROUNDS    100000U
 #define ICACHE_LIMIT_US  10000U     // measured on a CM4: 1000 with the cache, 42000 without
 
@@ -139,9 +142,9 @@ static bool can_run(uintptr_t addr)
   return (entry != 0U) && ((entry & (1UL << 53)) == 0U);
 }
 
-static uint32_t memory_type(uintptr_t addr)
+static uint64_t memory_type(uintptr_t addr)
 {
-  return (uint32_t)(find_entry(addr) >> 2) & 7U;
+  return find_entry(addr) & (7UL << 2);
 }
 
 static void check_access(const char *name, uintptr_t addr, const char *expected)
@@ -193,15 +196,14 @@ static void test_map(void)
   check_access("above 4 GB", 0x100000000UL, "---");
 
   check_region("uncached", (uintptr_t)_uncached_start, (uintptr_t)_uncached_end, "rw-");
-  CHECK(_uncached_end > _uncached_start);
+  CHECK((uintptr_t)_uncached_end > (uintptr_t)_uncached_start);
 
-  // Memory type: 0 is device memory, 1 is uncached RAM, 2 is cached RAM
-  CHECK(memory_type(0xFE201000UL) == 0U);
-  CHECK(memory_type(BOOT_FLAGS_START_ADDR) == 1U);
-  CHECK(memory_type((uintptr_t)_uncached_start) == 1U);
-  CHECK(memory_type((uintptr_t)_uncached_end - 1U) == 1U);
-  CHECK(memory_type((uintptr_t)_data_start) == 1U);
-  CHECK(memory_type((uintptr_t)_start) == 2U);
+  CHECK(memory_type(0xFE201000UL) == ATTR_DEVICE);
+  CHECK(memory_type(BOOT_FLAGS_START_ADDR) == ATTR_UNCACHED);
+  CHECK(memory_type((uintptr_t)_uncached_start) == ATTR_UNCACHED);
+  CHECK(memory_type((uintptr_t)_uncached_end - 1U) == ATTR_UNCACHED);
+  CHECK(memory_type((uintptr_t)_data_start) == ATTR_UNCACHED);
+  CHECK(memory_type((uintptr_t)_start) == ATTR_CACHED);
 }
 
 static void test_no_write_and_run(void)
@@ -271,8 +273,10 @@ static void test_cores(void)
 {
   CHECK(run_on_all_cores(read_settings));
   for (uint32_t i = 0; i < CORES; i++) {
-    CHECK((settings[i].sctlr & 0x1005U) == 0x1001U);   // MMU and instruction cache on, data cache off
-    CHECK((settings[i].cpuectlr & 0x40U) != 0U);       // SMPEN, set by firmware: caches need it
+    CHECK((settings[i].sctlr & SCTLR_MMU_ON) != 0U);
+    CHECK((settings[i].sctlr & SCTLR_ICACHE_ON) != 0U);
+    CHECK((settings[i].sctlr & SCTLR_DCACHE_ON) == 0U);
+    CHECK((settings[i].cpuectlr & CPUECTLR_SMPEN) != 0U);   // set by firmware: caches need it
     CHECK(settings[i].tcr == 0x803020U);
     CHECK(settings[i].mair == 0xFF4400U);
     CHECK((settings[i].ttbr0 != 0U) && (settings[i].ttbr0 == settings[0].ttbr0));
@@ -347,7 +351,6 @@ static void test_dma(void)
   CHECK(dma_result == E_OK);   // run by kmain(), before the UART uses the channel
 }
 
-// Hardware must only be given control structures in uncached memory.
 static void test_uncached(void)
 {
   static DmaControlBlock cached_block;
@@ -363,8 +366,7 @@ static void test_uncached(void)
   CHECK(!arch_is_uncached(_uncached_end, 1U));
 }
 
-// One word more, to read into an address that isn't on a cache line
-static uint32_t emmc_data[((EMMC_BLOCKS * SECTOR_SIZE) / 4U) + 1U] __attribute__((aligned(64)));
+static uint32_t emmc_data[(EMMC_BLOCKS * SECTOR_SIZE) / 4U] __attribute__((aligned(ARCH_CACHE_LINE)));
 
 static uint32_t count_different(const uint32_t *data)
 {
@@ -378,20 +380,31 @@ static uint32_t count_different(const uint32_t *data)
   return different;
 }
 
+static uint32_t app_sector(void)
+{
+  return APP_SLOT_TO_SECTOR(wdt_meta.active_app_slot) + 1U;
+}
+
 static void test_emmc(void)
 {
   CHECK(wdt_meta_read() == E_OK);
   CHECK(wdt_meta.magic == WDT_META_MAGIC);
-
-  uint32_t sector = APP_SLOT_TO_SECTOR(wdt_meta.active_app_slot) + 1U;
-  CHECK(emmc_read_blocks(sector, emmc_data, EMMC_BLOCKS) == E_OK);
+  CHECK(emmc_read_blocks(app_sector(), emmc_data, EMMC_BLOCKS) == E_OK);
   CHECK(count_different(emmc_data) == 0U);
+}
 
-  // Not on a cache line: the CPU must copy instead, without touching the word before it
-  emmc_data[0] = 0x600DF00DU;
-  CHECK(emmc_read_blocks(sector, &emmc_data[1], EMMC_BLOCKS) == E_OK);
-  CHECK(count_different(&emmc_data[1]) == 0U);
-  CHECK(emmc_data[0] == 0x600DF00DU);
+static void test_emmc_unaligned(void)
+{
+  static struct {
+    uint32_t neighbour;
+    uint32_t data[(EMMC_BLOCKS * SECTOR_SIZE) / 4U];
+  } unaligned __attribute__((aligned(ARCH_CACHE_LINE)));
+
+  unaligned.neighbour = 0x600DF00DU;
+  CHECK(!arch_is_cache_aligned(unaligned.data));
+  CHECK(emmc_read_blocks(app_sector(), unaligned.data, EMMC_BLOCKS) == E_OK);
+  CHECK(count_different(unaligned.data) == 0U);
+  CHECK(unaligned.neighbour == 0x600DF00DU);
 }
 
 static void test_mailbox(void)
@@ -407,7 +420,6 @@ static __attribute__((noinline)) uint32_t mix(uint32_t value)
   return (value * 33U) ^ (value >> 7);
 }
 
-// Registers only, so its speed depends on how fast instructions arrive.
 static void test_icache(void)
 {
   uint32_t value = 1U;
@@ -475,6 +487,7 @@ static void runner_task(void *params)
   run_case("dma", test_dma);
   run_case("uncached", test_uncached);
   run_case("emmc", test_emmc);
+  run_case("emmc_unaligned", test_emmc_unaligned);
   run_case("mailbox", test_mailbox);
   run_case("icache", test_icache);
   run_case("timer", test_timer);
