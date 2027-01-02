@@ -415,7 +415,7 @@ typedef struct {
   uint32_t address;                                                // 32-bit physical buffer address
 } Adma2Desc;
 
-static Adma2Desc s_adma2_table[ADMA2_MAX_DESCRIPTORS] __attribute__((aligned(8)));
+static Adma2Desc s_adma2_table[ADMA2_MAX_DESCRIPTORS] UNCACHED __attribute__((aligned(8)));
 
 // Reset the CMD + DATA circuits (not the whole host) — clears a stuck transfer
 // so a PIO retry after a failed DMA starts clean. Card selection/clock survive.
@@ -459,10 +459,19 @@ static uint32_t emmc_build_adma2_table(const void *buf, uint32_t total_bytes)
 // Run a multi-block transfer via ADMA2. cmd is CMD18 (read) or CMD25 (write).
 // Returns E_OK, or an error so the caller can retry the transfer in PIO.
 static StatusCode emmc_xfer_adma2(uint32_t cmd, uint32_t sector,
-                                  const void *buf, uint32_t count, int is_write)
+                                  void *buf, uint32_t count, int is_write)
 {
-  if (emmc_build_adma2_table(buf, count * SECTOR_SIZE) == 0) {
+  uint32_t bytes = count * SECTOR_SIZE;
+  if (emmc_build_adma2_table(buf, bytes) == 0) {
     return E_INVALID_ARGS;
+  }
+
+  // Reads: nothing left in the cache may be written over the new data.
+  if (is_write) {
+    arch_cache_clean(buf, bytes);
+  }
+  else {
+    arch_cache_invalidate(buf, bytes);
   }
 
   // Publish the descriptor table before the controller walks it.
@@ -493,6 +502,9 @@ static StatusCode emmc_xfer_adma2(uint32_t cmd, uint32_t sector,
       return E_TIMED_OUT;
     }
   }
+  else {
+    arch_cache_invalidate(buf, bytes);   // drop anything cached during the transfer
+  }
 
   arch_dsb();
   return E_OK;
@@ -505,8 +517,9 @@ StatusCode emmc_read_blocks(uint32_t sector, void *buf, uint32_t count)
   }
 
   // Multi-block reads go through ADMA2 when supported; fall back to PIO on any
-  // failure (table too large, DMA error) after clearing the data circuit.
-  if (s_adma2_supported && (count > 1)) {
+  // failure (table too large, DMA error) after clearing the data circuit. A buffer that
+  // shares a cache line with other data can't be synced safely, so it goes straight to PIO.
+  if (s_adma2_supported && (count > 1) && arch_is_cache_aligned(buf)) {
     if (emmc_xfer_adma2(CMD18, sector, buf, count, 0) == E_OK) {
       return E_OK;
     }
@@ -566,7 +579,7 @@ StatusCode emmc_write_blocks(uint32_t sector, const void *buf, uint32_t count)
   // Multi-block writes go through ADMA2 when supported; fall back to PIO on any
   // failure. (The floor guard above already gated the sector for both paths.)
   if (s_adma2_supported && (count > 1)) {
-    if (emmc_xfer_adma2(CMD25, sector, buf, count, 1) == E_OK) {
+    if (emmc_xfer_adma2(CMD25, sector, (void *)(uintptr_t)buf, count, 1) == E_OK) {
       return E_OK;
     }
     emmc_reset_cmd_data();

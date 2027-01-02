@@ -21,7 +21,8 @@
 
 // Entry attributes
 #define ATTR_DEVICE      (0UL << 2)     // number of the type in MAIR_EL1
-#define ATTR_NORMAL      (1UL << 2)
+#define ATTR_UNCACHED    (1UL << 2)
+#define ATTR_CACHED      (2UL << 2)
 #define ATTR_READ_ONLY   (1UL << 7)
 #define ATTR_SHARED      (3UL << 8)     // inner shareable: all cores
 #define ATTR_ACCESSED    (1UL << 10)    // the first access would fault without it
@@ -29,19 +30,24 @@
 #define ATTR_NO_EXEC_EL0 (1UL << 54)
 #define ATTR_NO_EXEC     (ATTR_NO_EXEC_EL1 | ATTR_NO_EXEC_EL0)
 
-#define MEM_RAM          (ATTR_NORMAL | ATTR_SHARED | ATTR_ACCESSED)
-#define MEM_CODE         (MEM_RAM | ATTR_READ_ONLY | ATTR_NO_EXEC_EL0)
-#define MEM_CONST        (MEM_RAM | ATTR_READ_ONLY | ATTR_NO_EXEC)
-#define MEM_DATA         (MEM_RAM | ATTR_NO_EXEC)
+// Only code is cached so far. MEM_UNCACHED must stay uncached: devices and code that runs
+// with its caches off use that memory too.
+#define MEM_RAM          (ATTR_SHARED | ATTR_ACCESSED)
+#define MEM_CODE         (MEM_RAM | ATTR_CACHED | ATTR_READ_ONLY | ATTR_NO_EXEC_EL0)
+#define MEM_CONST        (MEM_RAM | ATTR_UNCACHED | ATTR_READ_ONLY | ATTR_NO_EXEC)
+#define MEM_DATA         (MEM_RAM | ATTR_UNCACHED | ATTR_NO_EXEC)
+#define MEM_UNCACHED     (MEM_RAM | ATTR_UNCACHED | ATTR_NO_EXEC)
 #define MEM_DEVICE       (ATTR_DEVICE | ATTR_ACCESSED | ATTR_NO_EXEC)
 
 // Type 0: device memory, strictly ordered. Type 1: normal memory, not cached.
-#define MAIR_VALUE       ((0x00UL << 0) | (0x44UL << 8))
+// Type 2: normal memory, cached (write-back).
+#define MAIR_VALUE       ((0x00UL << 0) | (0x44UL << 8) | (0xFFUL << 16))
 
 // 32-bit addresses, 4 KB pages, tables read uncached, upper address range off
 #define TCR_VALUE        ((32UL << 0) | (3UL << 12) | (1UL << 23))
 
 #define SCTLR_MMU_ON     (1UL << 0)
+#define SCTLR_ICACHE_ON  (1UL << 12)
 
 #define PERIPHERALS_START 0xFE000000UL
 #define PERIPHERALS_END   0xFF000000UL
@@ -68,7 +74,7 @@
 void mmu_init(void);
 
 /**
- * @brief Turn on the calling core's MMU. Caches stay off.
+ * @brief Turn on the calling core's MMU and instruction cache. The data cache stays off.
  * @note Called by startup.s on every core, before any other C code runs there.
  */
 void mmu_enable(void);

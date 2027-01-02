@@ -52,15 +52,19 @@ void mmu_init(void)
   s_level2_ram[L2_INDEX(0UL)] = table_entry(s_level3_kernel);
   s_level1[L1_INDEX(PERIPHERALS_START)] = table_entry(s_level2_devices);
 
-  map_pages(BOOT_FLAGS_START_ADDR, BOOT_FLAGS_START_ADDR + PAGE_SIZE, MEM_DATA);   // and core mailbox
+  map_pages(BOOT_FLAGS_START_ADDR, BOOT_FLAGS_START_ADDR + PAGE_SIZE, MEM_UNCACHED);   // and core mailbox
   map_pages((uintptr_t)_start, (uintptr_t)_rodata_start, MEM_CODE);
   map_pages((uintptr_t)_rodata_start, (uintptr_t)_data_start, MEM_CONST);
   map_pages((uintptr_t)_data_start, (uintptr_t)_bss_end, MEM_DATA);
+  map_pages((uintptr_t)_uncached_start, (uintptr_t)_uncached_end, MEM_UNCACHED);   // inside .bss
   map_stacks((uintptr_t)_boot_stack_top, BOOT_STACK_SLOT_SIZE);
   map_stacks((uintptr_t)_irq_stack_top, IRQ_STACK_SLOT_SIZE);
 
   map_devices(PERIPHERALS_START, PERIPHERALS_END);
   map_devices(ARM_LOCAL_START, ARM_LOCAL_END);
+
+  // Code was loaded with the caches off. Drop anything older they may hold for it.
+  arch_cache_invalidate(_start, (uint32_t)(_rodata_start - _start));
 
   arch_dsb();   // the tables must be in RAM before any core uses them
 }
@@ -72,10 +76,10 @@ void mmu_enable(void)
   __asm__ volatile ("msr mair_el1, %0" :: "r" (MAIR_VALUE));
   __asm__ volatile ("msr tcr_el1, %0" :: "r" (TCR_VALUE));
   __asm__ volatile ("msr ttbr0_el1, %0" :: "r" (arch_virt_to_phys(s_level1)));
-  __asm__ volatile ("isb; tlbi vmalle1; dsb nsh; isb" ::: "memory");   // no old translations
+  __asm__ volatile ("isb; tlbi vmalle1; ic iallu; dsb nsh; isb" ::: "memory");   // nothing old
 
   __asm__ volatile ("mrs %0, sctlr_el1" : "=r" (sctlr));
-  __asm__ volatile ("msr sctlr_el1, %0; isb" :: "r" (sctlr | SCTLR_MMU_ON) : "memory");
+  __asm__ volatile ("msr sctlr_el1, %0; isb" :: "r" (sctlr | SCTLR_MMU_ON | SCTLR_ICACHE_ON) : "memory");
 }
 
 // ── Fault report ──────────────────────────────────────────────────────────────

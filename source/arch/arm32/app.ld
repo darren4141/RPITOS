@@ -25,6 +25,9 @@ SECTIONS {
 	.bss : {
 		. = ALIGN(4);
 		_bss_start = .;
+		_uncached_start = .;
+		*(.bss.uncached)
+		_uncached_end = .;
 		*(.bss)
 		*(COMMON)
 		_bss_end = .;

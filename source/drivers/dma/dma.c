@@ -33,21 +33,39 @@ void dma_channel_init(uint8_t channel)
   arch_dsb();
 }
 
-void dma_start(uint8_t channel, const DmaControlBlock *cb)
+StatusCode dma_start(uint8_t channel, const DmaControlBlock *cb)
 {
+  if (!arch_is_uncached(cb, sizeof(*cb)) || (((uintptr_t)cb % sizeof(*cb)) != 0U)) {
+    return E_INVALID_ARGS;
+  }
+
   volatile DmaChannelRegs *ch = DMA_CHANNEL(channel);
 
   // Clear stale completion/interrupt latches from a previous transfer.
   ch->CS = DMA_CS_END | DMA_CS_INT;
 
-  // Ensure the control block and its source buffer are in RAM before the engine
-  // reads them (caches are off, but this orders the writes ahead of the MMIO kick).
+  // The control block must be in RAM before the engine reads it.
   arch_dsb();
 
   ch->CONBLK_AD = BUS_ADDRESS(cb);
   arch_dsb();
 
   ch->CS = DMA_CS_ACTIVE;
+  return E_OK;
+}
+
+StatusCode dma_copy_to_device(uint8_t channel, DmaControlBlock *cb, const volatile void *src,
+                              uint32_t len, volatile uint32_t *dest_reg, uint32_t dreq)
+{
+  cb->ti = DMA_TI_INTEN | DMA_TI_WAIT_RESP | DMA_TI_DEST_DREQ | DMA_TI_SRC_INC | DMA_TI_PERMAP(dreq);
+  cb->source_ad = BUS_ADDRESS(src);
+  cb->dest_ad = PERIPHERAL_BUS_ADDRESS(dest_reg);
+  cb->txfr_len = len;
+  cb->stride = 0;
+  cb->nextconbk = 0;
+
+  arch_cache_clean(src, len);
+  return dma_start(channel, cb);
 }
 
 StatusCode dma_wait(uint8_t channel, uint32_t spin_limit)
@@ -71,9 +89,9 @@ StatusCode dma_wait(uint8_t channel, uint32_t spin_limit)
 
 #define DMA_SELFTEST_LEN 256U
 
-static uint8_t s_dma_src[DMA_SELFTEST_LEN] __attribute__((aligned(32)));
-static uint8_t s_dma_dst[DMA_SELFTEST_LEN] __attribute__((aligned(32)));
-static DmaControlBlock s_dma_cb __attribute__((aligned(32)));
+static uint8_t s_dma_src[DMA_SELFTEST_LEN] __attribute__((aligned(ARCH_CACHE_LINE)));
+static uint8_t s_dma_dst[DMA_SELFTEST_LEN] __attribute__((aligned(ARCH_CACHE_LINE)));
+static DmaControlBlock s_dma_cb UNCACHED;
 
 StatusCode dma_selftest(uint8_t channel)
 {
@@ -90,9 +108,13 @@ StatusCode dma_selftest(uint8_t channel)
   s_dma_cb.nextconbk = 0;
 
   dma_channel_init(channel);
-  dma_start(channel, &s_dma_cb);
+  arch_cache_clean(s_dma_src, DMA_SELFTEST_LEN);
+  arch_cache_clean(s_dma_dst, DMA_SELFTEST_LEN);   // or the zeros could overwrite the result
 
-  StatusCode st = dma_wait(channel, 1000000U);
+  StatusCode st = dma_start(channel, &s_dma_cb);
+  if (st == E_OK) {
+    st = dma_wait(channel, 1000000U);
+  }
   volatile DmaChannelRegs *ch = DMA_CHANNEL(channel);
   uart_printf("dma: selftest ch%u alias=0x%08X CS=0x%08X DEBUG=0x%08X st=%d\r\n",
               channel, DMA_BUS_ALIAS, ch->CS, ch->DEBUG, st);
@@ -101,8 +123,8 @@ StatusCode dma_selftest(uint8_t channel)
     return st;
   }
 
-  // Ordering: make sure we read the DMA-written destination, not a prior value.
-  arch_dsb();
+  // Read what the DMA wrote, not an older cached copy.
+  arch_cache_invalidate(s_dma_dst, DMA_SELFTEST_LEN);
   for (uint32_t i = 0; i < DMA_SELFTEST_LEN; i++) {
     if (s_dma_dst[i] != s_dma_src[i]) {
       uart_printf("dma: selftest MISMATCH at %u (got 0x%02X want 0x%02X)\r\n",

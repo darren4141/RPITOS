@@ -107,6 +107,54 @@ static inline uintptr_t arch_virt_to_phys(const volatile void *ptr)
   return (uintptr_t)ptr;
 }
 
+// ── Memory shared with devices ────────────────────────────────────────────────
+// DMA and the GPU read and write RAM directly, past the CPU's cache. See docs.md.
+
+#define ARCH_CACHE_LINE 64U
+
+/** @brief Puts a zero-initialised variable in memory that is never cached. */
+#define UNCACHED __attribute__((section(".bss.uncached")))
+
+extern uint8_t _uncached_start[], _uncached_end[];   // from the linker script
+
+/** @brief Whether all of `ptr`..`ptr + size` is in the memory UNCACHED uses. */
+static inline bool arch_is_uncached(const volatile void *ptr, uint32_t size)
+{
+  uintptr_t start = (uintptr_t)ptr;
+  uintptr_t end = (uintptr_t)_uncached_end;
+  return (start >= (uintptr_t)_uncached_start) && (start <= end) && (size <= (end - start));
+}
+
+/** @brief Whether `ptr` starts a cache line, as buffers that a device writes to must. */
+static inline bool arch_is_cache_aligned(const volatile void *ptr)
+{
+  return ((uintptr_t)ptr % ARCH_CACHE_LINE) == 0U;
+}
+
+/** @brief Write cached data out to RAM. Call before a device reads the buffer. */
+static inline void arch_cache_clean(const volatile void *ptr, uint32_t size)
+{
+  uintptr_t end = (uintptr_t)ptr + size;
+  for (uintptr_t line = (uintptr_t)ptr & ~(uintptr_t)(ARCH_CACHE_LINE - 1U); line < end; line += ARCH_CACHE_LINE) {
+    __asm__ volatile ("dc cvac, %0" :: "r" (line) : "memory");
+  }
+  arch_dsb();
+}
+
+/**
+ * @brief Drop cached data, so that the next read comes from RAM. Call before and after a
+ * device writes the buffer.
+ * @note The buffer must start and end on a cache line: anything else in its lines is lost.
+ */
+static inline void arch_cache_invalidate(volatile void *ptr, uint32_t size)
+{
+  uintptr_t end = (uintptr_t)ptr + size;
+  for (uintptr_t line = (uintptr_t)ptr & ~(uintptr_t)(ARCH_CACHE_LINE - 1U); line < end; line += ARCH_CACHE_LINE) {
+    __asm__ volatile ("dc ivac, %0" :: "r" (line) : "memory");
+  }
+  arch_dsb();
+}
+
 // ── Core identity ─────────────────────────────────────────────────────────────
 
 /** @brief Number of the calling core, 0-3 (MPIDR). */

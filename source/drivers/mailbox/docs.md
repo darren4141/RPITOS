@@ -29,9 +29,9 @@ response in place at that point. `MBOX_STATUS` (`+0x18`) bit 31/30 are the
 full/empty flags gating each side.
 
 `mbox_property_call()` handles this generically for any tag; the
-`mbox_get_*()` wrappers just fill in the one tag they need and call it. No
-cache maintenance is needed around the VC's access — this kernel runs with
-D-cache disabled globally (see `startup.s`).
+`mbox_get_*()` wrappers just fill in the one tag they need and call it. The
+message must be declared `UNCACHED` (`arch.h`), because the VC reads and writes RAM
+directly; the call is refused otherwise.
 
 ## Clock IDs
 
