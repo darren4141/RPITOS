@@ -36,7 +36,7 @@ Ubuntu 24.04 or later is the simplest choice, since it has the same compiler as 
 1. Clone the repo, then list the ports. Plug in one adapter at a time to see which is which:
 
    ```bash
-   git clone https://github.com/darren4141/RPITOS.git ~/rpitos && cd ~/rpitos
+   git clone https://github.com/darren4141/PIOS.git ~/rpitos && cd ~/rpitos
    sudo bash hil/setup.sh
    ```
 
@@ -131,7 +131,7 @@ Runs take turns: one waits up to 15 minutes if another is using the board.
    Run the page's Download commands. For `config.sh`, add the label the workflow looks for:
 
    ```bash
-   ./config.sh --url https://github.com/darren4141/RPITOS --token TOKEN_FROM_THE_PAGE --labels rpitos-hil --unattended
+   ./config.sh --url https://github.com/darren4141/PIOS --token TOKEN_FROM_THE_PAGE --labels rpitos-hil --unattended
    exit
    ```
 
@@ -146,7 +146,7 @@ administrator PowerShell, after installing the build tools above. This replaces 
 and 4; the service runs as the limited `NETWORK SERVICE` account:
 
 ```powershell
-.\config.cmd --url https://github.com/darren4141/RPITOS --token TOKEN_FROM_THE_PAGE --labels rpitos-hil --runasservice --unattended
+.\config.cmd --url https://github.com/darren4141/PIOS --token TOKEN_FROM_THE_PAGE --labels rpitos-hil --runasservice --unattended
 ```
 
 Every push then builds the 64-bit images on the laptop and tests them on the board. The
