@@ -12,6 +12,7 @@ DEPS_gic         := companion_core
 DEPS_i2c         := gpio mailbox
 DEPS_jtag        := gpio
 DEPS_mailbox     := uart
+DEPS_mmu         := uart
 DEPS_pwm_pca9685 := i2c scheduler uart
 DEPS_reset       := companion_core gentimer gic gpio uart watchdog
 

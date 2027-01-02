@@ -211,6 +211,9 @@ samples.
 A check normally watches for a fixed time. Give it a `done` pattern to stop as soon as the
 app prints that text; the time is then only a limit.
 
+A fault or reset fails a check. If the app should end in one, give the text after `FAULT: `
+as `fault`; the check then also requires the reset that follows (`test/mmu`).
+
 If the app includes `command_server`, a `board` function can also send it commands
 (`scripts/board.py`). It runs after the other checks pass, because answering takes CPU
 time that would disturb them.

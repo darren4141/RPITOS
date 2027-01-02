@@ -54,6 +54,7 @@
 .endm
 
 .section .text
+.weak mmu_fault_report
 
 // Print PC, fault address, ESR and kind over UART, then hang.
 // Kinds 0-2 match arm32: 0 undefined, 1 instruction abort, 2 data abort,
@@ -84,6 +85,7 @@ _fault:
     mrs  x1, elr_el1
     mrs  x2, far_el1
     bl   uart_fault_report
+    bl   mmu_fault_report             // does nothing in images without the mmu component
 1:  wfe
     b    1b
 

@@ -145,6 +145,10 @@ def watch(console, telemetry, seconds, done=None):
         time.sleep(0.005)
     if not started:
         raise RigError("the bootloader took the image but did not start it")
+    if RESET_TEXT.search(app):   # get the rest of that line too
+        time.sleep(0.1)
+        console.read(console.in_waiting)
+        app = app_output(console)
     # Drop the last line, which may be cut off in the middle of a number.
     return app.rpartition("\n")[0] + "\n"
 
@@ -161,7 +165,7 @@ def run_check(name, image, console, telemetry, log_dir):
         run = Run(app, telemetry.record if telemetry else None, check.seconds, timed_lines(console))
         # After a fault or reset, the other checks would only add noise.
         with contextlib.redirect_stdout(report):
-            problems = common(run) or check.func(run)
+            problems = common(run, check.fault) or check.func(run)
             if check.board and not problems:
                 problems = send_commands(check.board, console)
     finally:

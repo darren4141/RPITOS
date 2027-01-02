@@ -24,11 +24,13 @@ SECTIONS {
 	/* Code, constants and data start on new 4 KB pages, so the MMU can protect
 	   each differently. */
 	.rodata : ALIGN(0x1000) {
+		_rodata_start = .;
 		*(.rodata)
 		*(.rodata.*)
 	}
 
 	.data : ALIGN(0x1000) {
+		_data_start = .;
 		*(.data)
 		*(.data.*)
 	}
@@ -44,11 +46,12 @@ SECTIONS {
 	}
 
 	/* Per-core stacks, core 0 at the top. Each has an unused 4 KB page below it for
-	   the MMU to guard. Sizes must match common.s and startup.s. */
+	   the MMU to guard. Sizes must match memory_map.h, common.s and startup.s. */
 	.stacks (NOLOAD) : ALIGN(0x1000) {
 		. += 4 * (0x1000 + 0x3000); _boot_stack_top = .;
 		. += 4 * (0x1000 + 0x1000); _irq_stack_top = .;
 	}
+	ASSERT(!DEFINED(mmu_init) || . <= 0x200000, "mmu.c only maps the first 2 MB")
 
 	.debug_info     0 : { *(.debug_info) }
 	.debug_abbrev   0 : { *(.debug_abbrev) }

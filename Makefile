@@ -38,7 +38,7 @@ SAMPLE_OBJ      := $(SAMPLE_OUT)/o
 # Boot images from both architectures end up side by side on the boot partition,
 # so their file names say which they are (bootloader64.img).
 SAMPLE_BIN      := $(SAMPLE_NAME)$(if $(filter boot/%,$(SAMPLE)),$(ARCH_BITS))
-$(if $(filter $(ARCH_SAMPLES),$(SAMPLE)),,$(error $(SAMPLE) is not available for ARCH=$(ARCH)))
+$(if $(filter-out $(ARCH_EXCLUDED_SAMPLES),$(filter $(ARCH_SAMPLES),$(SAMPLE))),,$(error $(SAMPLE) is not available for ARCH=$(ARCH)))
 
 # Per-sample declarations — expected variables:
 #   SAMPLE_COMPONENTS      — components main.c uses directly, from drivers/kernel/boot/libraries;
@@ -183,7 +183,7 @@ else
 # ─────────────────────────────────────────────────────────────────────────────
 
 LISTED_SAMPLES := $(shell grep -oE '"[a-z0-9_]+/[a-z0-9_]+"' samples.json | tr -d '"')
-VALID_SAMPLES  := $(filter $(ARCH_SAMPLES),$(LISTED_SAMPLES))
+VALID_SAMPLES  := $(filter-out $(ARCH_EXCLUDED_SAMPLES),$(filter $(ARCH_SAMPLES),$(LISTED_SAMPLES)))
 
 .PHONY: all clean check-samples test $(VALID_SAMPLES)
 all: $(VALID_SAMPLES)

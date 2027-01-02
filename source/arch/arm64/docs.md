@@ -19,6 +19,7 @@ make ARCH=arm64 SAMPLE=rtos/preemption     # one sample
 | `app.ld` | Linker script for every app, and for `bootstrap` and `wiper` |
 | `bootloader.ld` | Linker script for the bootloader |
 | `memory_map.h` | Shared addresses, app marker and bootloader slot for this architecture |
+| `mmu.c`, `mmu.h` | The optional `mmu` component: memory protection (see below) |
 | `reset.c` | The `reset` component (`source/drivers/reset/`): restarts the board (see below) |
 
 ## Boot chain
@@ -92,8 +93,42 @@ when re-parking, because at first boot core 0 may already have filled it.
 
 `app.ld` starts code, constants and data on separate 4 KB pages, and leaves an unused
 page below every boot and IRQ stack. The MMU works in whole pages, so this lets it make
-code read-only and catch stack overflows. Nothing uses it yet: the MMU is still off. The
+code read-only and catch stack overflows. Only apps with the `mmu` component do. The
 padding makes an image up to about 8 KB bigger; the stack gaps only take RAM.
+
+## MMU
+
+An app turns the MMU on by adding `mmu` to `SAMPLE_COMPONENTS` in its `config.mk`. Nothing
+in its code changes. So far only `test/mmu` does; the boot images and RTOS samples run with
+it off. Caches stay off either way.
+
+Every address still means the same place in memory. What changes is what may be done there:
+
+| Addresses | Contents | Access |
+|---|---|---|
+| below 0x7F000 | page 0 (null pointers), old bootloader | none |
+| 0x7F000 | boot flags, core mailbox | read, write |
+| from 0x80000 | code | read, run |
+| | constants | read |
+| | data, `.bss`, heap, task stacks | read, write |
+| | boot and IRQ stacks | read, write; the page below each: none |
+| up to 0xFE000000 | unused RAM | none |
+| 0xFE000000-0xFEFFFFFF | peripherals | read, write |
+| 0xFF800000-0xFF9FFFFF | ARM local registers, GIC | read, write |
+| the rest | | none |
+
+- All cores share one set of tables, built once by `mmu_init()` and never changed. Each core
+  turns on its own MMU with `mmu_enable()`.
+- `startup.s` calls both through weak symbols, which the linker removes from other apps.
+- Core 0 releases cores 1-3 before turning its MMU on, because the spin table is in page 0.
+- The kernel's part uses 4 KB pages from a single table, so an image must end below 2 MB.
+  The linker stops the build otherwise.
+- RAM is normal uncached memory, which the CPU may access out of order. Data shared between
+  cores or with a device needs a lock or a barrier.
+- Task stacks have no guard page yet; the scheduler's stack check still covers them.
+
+While developing an app with the MMU on, set `max_uptime_s` in its `WatchdogConfig`, so that
+a mistake in the map can't lock you out of a board you can't reach.
 
 ## Context switch
 
@@ -114,7 +149,7 @@ compiler from using them.
 
 - Stack slots are 8 bytes, so a task depth of 2048 is 16 KB. The heap doubles to match.
 - SP must be 16-byte aligned (`ARCH_STACK_ALIGN`), or the CPU faults.
-- With the MMU off, unaligned accesses fault, hence `-mstrict-align`.
+- With the MMU off, and for device memory always, unaligned accesses fault, hence `-mstrict-align`.
 - DMA and eMMC take 32-bit addresses, so their buffers must stay below 4 GB.
 
 ## Fault output
@@ -122,6 +157,10 @@ compiler from using them.
 `PC= A= S= K=`: `A` is the fault address, `S` is `ESR_EL1`, and `K` is 0 undefined
 instruction, 1 instruction abort, 2 data abort, 3 other synchronous exception,
 4 unexpected vector.
+
+With the `mmu` component, a second line says what the memory map knows about it, such as
+`FAULT: null pointer`, `FAULT: write to read-only memory` or
+`FAULT: interrupt stack overflow, core 2`.
 
 ## QEMU
 

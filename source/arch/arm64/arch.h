@@ -98,6 +98,15 @@ static inline void arch_nop(void)
   __asm__ volatile ("nop");
 }
 
+/**
+ * @brief Address of `ptr` in physical memory, for hardware that reads RAM itself (DMA).
+ * @note The two are the same today. Use this anyway: the kernel will move later.
+ */
+static inline uintptr_t arch_virt_to_phys(const volatile void *ptr)
+{
+  return (uintptr_t)ptr;
+}
+
 // ── Core identity ─────────────────────────────────────────────────────────────
 
 /** @brief Number of the calling core, 0-3 (MPIDR). */

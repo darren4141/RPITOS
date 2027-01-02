@@ -14,6 +14,17 @@
 .equ TIMER_INTID,     30              // non-secure physical timer
 .equ FRAME_SIZE,      272             // x0-x30, elr, spsr, pad — KEEP IN SYNC with arch.h
 
+// From the mmu component. In images without it, the linker removes these calls.
+.weak mmu_init
+.weak mmu_enable
+
+// Clobbers x0. Needs the core number in x19.
+.macro set_boot_stack
+    ldr  x0, =_boot_stack_top
+    sub  x0, x0, x19, lsl #BOOT_STACK_SHIFT
+    mov  sp, x0
+.endm
+
 .section .init
 .globl _start
 _start:
@@ -28,9 +39,7 @@ _reset:
     cbnz x19, _secondary_hang         // firmware only starts core 0 here
 
     enter_el1
-
-    ldr  x0, =_boot_stack_top
-    mov  sp, x0
+    set_boot_stack
 
     ldr  x0, =_bss_start
     ldr  x1, =_bss_end
@@ -45,6 +54,10 @@ _reset:
     stp  xzr, xzr, [x0]
     stp  xzr, xzr, [x0, #16]
     dsb  sy
+
+    // Every core needs the page tables, so build them before the release. The spin
+    // table is in page 0, which faults once this core's MMU is on.
+    bl   mmu_init
     ldr  x0, =_secondary_boot
     mov  x1, #SPIN_TABLE
     str  x0, [x1, #8]
@@ -52,6 +65,7 @@ _reset:
     str  x0, [x1, #24]
     dsb  sy
     sev
+    bl   mmu_enable
 
     bl   kmain
 _hang:
@@ -64,6 +78,9 @@ _secondary_hang:
 
 _secondary_boot:
     enter_el1
+    core_id x19
+    set_boot_stack
+    bl   mmu_enable
     b    _core_wait                   // keep the slot: core 0 may have filled it already
 
 // Re-park: reached when an entry function returns, or from the mailbox
@@ -78,9 +95,7 @@ _core_park:
 // Wait for companion_core_start() to publish an entry point.
 _core_wait:
     core_id x19
-    ldr  x0, =_boot_stack_top
-    sub  x0, x0, x19, lsl #BOOT_STACK_SHIFT
-    mov  sp, x0
+    set_boot_stack
 
     ldr  x20, =CORE_MAILBOX
     add  x20, x20, x19, lsl #3

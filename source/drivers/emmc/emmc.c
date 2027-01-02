@@ -412,7 +412,7 @@ StatusCode emmc_init(void)
 
 typedef struct {
   uint32_t attr_len;                                               // (length16 << 16) | attributes; length16 == 0 means 65536
-  uint32_t address;                                                // 32-bit buffer address (VA == PA, MMU off)
+  uint32_t address;                                                // 32-bit physical buffer address
 } Adma2Desc;
 
 static Adma2Desc s_adma2_table[ADMA2_MAX_DESCRIPTORS] __attribute__((aligned(8)));
@@ -433,7 +433,7 @@ static void emmc_reset_cmd_data(void)
 // the last line END|INT. Returns descriptor count, or 0 if too large.
 static uint32_t emmc_build_adma2_table(const void *buf, uint32_t total_bytes)
 {
-  uint32_t addr = (uint32_t)(uintptr_t)buf;
+  uint32_t addr = (uint32_t)arch_virt_to_phys(buf);
   uint32_t remaining = total_bytes;
   uint32_t n = 0;
 
@@ -469,7 +469,7 @@ static StatusCode emmc_xfer_adma2(uint32_t cmd, uint32_t sector,
   arch_dsb();
 
   emmc_regs->CONTROL0 = (emmc_regs->CONTROL0 & ~CTRL0_DMA_SELECT_MASK) | CTRL0_DMA_SELECT_ADMA2;
-  emmc_regs->ADMA_ADDRESS = (uint32_t)(uintptr_t)s_adma2_table;
+  emmc_regs->ADMA_ADDRESS = (uint32_t)arch_virt_to_phys(s_adma2_table);
 
   uint32_t arg = is_high_capacity ? sector : sector * SECTOR_SIZE;
   emmc_regs->BLKSIZECNT = (count << 16) | SECTOR_SIZE;
